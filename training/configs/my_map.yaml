@@ -1,0 +1,24 @@
+# Step 2: fine-tune on the real SLAM map of our room.
+#   python train.py --config configs/my_map.yaml --init runs/arena_ppo_seed0/model.zip
+
+name: my_map_ppo
+seed: 0
+total_timesteps: 1000000
+n_envs: 8
+
+env:
+  map: maps/my_map.yaml
+  goal_max_dist: 1.5          # the room is only about 2 x 2 m
+  n_obstacles: [0, 2]
+  obstacle_radius: [0.06, 0.15]
+
+ppo:
+  learning_rate: 0.0001
+  n_steps: 1024
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  ent_coef: 0.0
+  policy_kwargs:
+    net_arch: [64, 64]

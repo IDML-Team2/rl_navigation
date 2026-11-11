@@ -1,6 +1,7 @@
 """PC: load the map, localize (AMCL) and navigate (Nav2).
 
     ros2 launch imdl_nav navigation.launch.py map:=$HOME/maps/my_map.yaml
+    ros2 launch imdl_nav navigation.launch.py map:=$HOME/maps/my_map.yaml controller:=rl
 
 Requires robot.launch.py running on the Jetson (NOT mapping.launch.py).
 
@@ -95,6 +96,33 @@ def nodes(context):
     #   controller / behaviors -> cmd_vel_nav -> velocity_smoother -> <namespace>/cmd_vel
     odom = [('odom', namespace + '/odom')]
     to_smoother = odom + [('cmd_vel', 'cmd_vel_nav')]
+
+    # controller:=rl -> Nav2's controller still runs (goal checking, progress
+    # checking), but its commands go to cmd_vel_rpp and are NOT sent to the
+    # robot. rl_controller drives instead and publishes on cmd_vel_nav.
+    controller = LaunchConfiguration('controller').perform(context)
+    if controller not in ('rpp', 'rl'):
+        raise RuntimeError(f"controller:={controller}: use 'rpp' or 'rl'")
+    controller_remaps = to_smoother if controller == 'rpp' else odom + [('cmd_vel', 'cmd_vel_rpp')]
+    rl_nodes = []
+    if controller == 'rl':
+        with open(robot_file) as f:
+            robot_config = yaml.safe_load(f)
+        robot = robot_config['robot']
+        size_cm = max([math.hypot(x, y) for x, y in robot.get('footprint_cm') or []]
+                      or [robot['radius_cm']])
+        policy = LaunchConfiguration('policy').perform(context) or os.path.join(
+            get_package_share_directory('imdl_rl_nav'), 'policies', 'policy.npz')
+        rl_nodes = [
+            LogInfo(msg=f'Controller: RL policy {policy}'),
+            Node(package='imdl_rl_nav', executable='rl_controller', name='rl_controller',
+                 parameters=[{
+                     'policy_file': policy,
+                     'stop_dist': (size_cm + robot['safety_margin_cm'] + 5.0) / 100.0,
+                     'min_range': robot_config['lidar']['ignore_closer_than_cm'] / 100.0,
+                 }],
+                 output='screen'),
+        ]
     smoother = odom + [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', namespace + '/cmd_vel')]
     behavior_tree = os.path.join(share, 'behavior_trees', 'navigate.xml')
 
@@ -125,7 +153,7 @@ def nodes(context):
              parameters=[params],
              output='screen'),
         Node(package='nav2_controller', executable='controller_server', name='controller_server',
-             parameters=[params], remappings=to_smoother,
+             parameters=[params], remappings=controller_remaps,
              output='screen'),
         Node(package='nav2_behaviors', executable='behavior_server', name='behavior_server',
              parameters=[params], remappings=to_smoother,
@@ -141,7 +169,7 @@ def nodes(context):
              parameters=[{'use_sim_time': False, 'autostart': True,
                           'node_names': lifecycle_nodes}],
              output='screen'),
-    ]
+    ] + rl_nodes
 
 
 def generate_launch_description():
@@ -156,6 +184,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'robot_config', default_value=os.path.join(share, 'config', 'robot.yaml'),
             description='Robot geometry file (lidar position, robot size).'),
+        DeclareLaunchArgument(
+            'controller', default_value='rpp',
+            description="Who follows the path: 'rpp' (Nav2 Regulated Pure Pursuit) or 'rl' "
+                        '(imdl_rl_nav policy).'),
+        DeclareLaunchArgument(
+            'policy', default_value='',
+            description='controller:=rl only: policy .npz. Empty: imdl_rl_nav/policies/policy.npz.'),
         DeclareLaunchArgument(
             'initial_x', default_value='0.0', description='Start position x (m).'),
         DeclareLaunchArgument(

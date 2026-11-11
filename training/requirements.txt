@@ -1,0 +1,11 @@
+# Same versions as docker/Dockerfile. CPU PyTorch is enough:
+#   pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+numpy<2
+scipy
+pyyaml
+matplotlib
+torch>=2.1
+gymnasium>=0.29.1,<1.1
+stable-baselines3>=2.3,<2.5
+tensorboard
+pytest

@@ -1,0 +1,22 @@
+# Training run settings.   python train.py --config configs/default.yaml
+# Every key under "env" overrides rl_nav_sim/env.py DEFAULTS.
+
+name: arena_ppo              # results go to runs/<name>_seed<seed>/
+seed: 0
+total_timesteps: 1000000
+n_envs: 8
+
+env:
+  map: arena:4x4             # step 1: empty room.  Then: maps/my_map.yaml
+  n_obstacles: [0, 4]
+
+ppo:                          # stable_baselines3.PPO arguments
+  learning_rate: 0.0003
+  n_steps: 1024               # per env -> 8192 samples per update
+  batch_size: 256
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  ent_coef: 0.0
+  policy_kwargs:
+    net_arch: [64, 64]        # small MLP: cheap on the Jetson / laptop, numpy only

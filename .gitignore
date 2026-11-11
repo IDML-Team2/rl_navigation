@@ -1,0 +1,6 @@
+# RL training output (models, checkpoints, TensorBoard) – large, reproducible from configs
+training/runs/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+training/*.png

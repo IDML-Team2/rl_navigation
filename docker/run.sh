@@ -5,10 +5,11 @@
 #   ./run.sh --build   rebuild the image first
 set -euo pipefail
 
-IMAGE=imdl-nav-humble
+IMAGE=rl-navigation-humble
 CONTAINER=imdl_nav
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NAV_WS_DIR="$(cd "${SCRIPT_DIR}/../imdl_nav_ws" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+NAV_WS_DIR="${REPO_DIR}/imdl_nav_ws"
 # Under sudo, $HOME is /root; keep using the invoking user's ~/maps.
 if [[ -n "${SUDO_USER:-}" ]]; then
     USER_HOME="$(getent passwd "${SUDO_USER}" | cut -d: -f6)"
@@ -40,6 +41,7 @@ exec docker run -it --rm --name "${CONTAINER}" \
     -v /tmp/.X11-unix:/tmp/.X11-unix \
     "${GPU_ARGS[@]}" \
     -v "${NAV_WS_DIR}":/nav_ws \
+    -v "${REPO_DIR}":/rl_navigation \
     -v "${MAPS_DIR}":/root/maps \
     -v "${SCRIPT_DIR}/bashrc_ros.sh":/etc/imdl_bashrc.sh:ro \
     "${IMAGE}" bash

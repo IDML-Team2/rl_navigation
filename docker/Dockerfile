@@ -1,4 +1,5 @@
-# ROS 2 Humble environment for the PC side (RViz, Nav2, saving maps, notebooks).
+# ROS 2 Humble environment for the PC side (RViz, Nav2, saving maps, notebooks,
+# RL training).
 # Only needed on PCs WITHOUT ROS 2 Humble. Start it with ./run.sh.
 FROM osrf/ros:humble-desktop
 
@@ -22,7 +23,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     jupyter-notebook \
     git \
     rsync \
+    python3-pip \
+    python3-scipy \
  && rm -rf /var/lib/apt/lists/*
+
+# Reinforcement learning (training/ folder). CPU-only PyTorch is enough for the
+# small policy network. numpy<2: ROS 2 Humble is built against numpy 1.x.
+RUN pip3 install --no-cache-dir "numpy<2" \
+ && pip3 install --no-cache-dir torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu \
+ && pip3 install --no-cache-dir "numpy<2" "gymnasium>=0.29.1,<1.1" "stable-baselines3>=2.3,<2.5" \
+        tensorboard pytest
 
 COPY bashrc_ros.sh /etc/imdl_bashrc.sh
 RUN echo "source /etc/imdl_bashrc.sh" >> /root/.bashrc

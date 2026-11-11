@@ -8,7 +8,7 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 # Build the workspace (imdl_nav_ws, mounted as /nav_ws) and source it.
 nav_build() {
-    (cd /nav_ws && colcon build --symlink-install --packages-select imdl_nav "$@") \
+    (cd /nav_ws && colcon build --symlink-install --packages-select imdl_nav imdl_rl_nav "$@") \
         && source /nav_ws/install/setup.bash
 }
 
@@ -16,6 +16,10 @@ nav_build() {
 nav_notebooks() {
     jupyter notebook --allow-root --no-browser --ip=127.0.0.1 --notebook-dir=/nav_ws/notebooks "$@"
 }
+
+# RL training: the whole repo is mounted as /rl_navigation.
+alias rl_cd='cd /rl_navigation/training'
+alias rl_tensorboard='tensorboard --logdir /rl_navigation/training/runs --host 127.0.0.1'
 
 if [ -f /nav_ws/install/setup.bash ]; then
     source /nav_ws/install/setup.bash
