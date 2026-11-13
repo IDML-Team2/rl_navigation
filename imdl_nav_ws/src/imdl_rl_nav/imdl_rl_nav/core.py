@@ -12,6 +12,11 @@ here, so the simulator and the real robot cannot drift apart:
                   v = (a0 + 1) / 2 * V_MAX   (forward only, like Nav2 allow_reversing: false)
                   w = a1 * W_MAX
 
+Safety rule (apply_safety), the same in the simulator and on the robot:
+    if any lidar reading in the front sector (+-45 degrees) is closer than
+    SAFE_DIST, the robot must not drive forward. It can only turn until the way
+    is free again – so the policy has to learn to turn away and go around.
+
 If you change anything here, old policies no longer fit: retrain.
 """
 
@@ -29,12 +34,18 @@ ACC_W = 2.0           # rad/s^2
 
 # Observation
 N_BINS = 24           # lidar sectors of 15 degrees, sector 0 starts behind the robot (-180 deg)
-MAX_RANGE = 3.5       # m, readings are clipped to this
+MAX_RANGE = 2.0       # m, readings are clipped to this (small rooms: keep close range detailed)
 GOAL_SCALE = 2.0      # m, goal distances above this look the same to the policy
 OBS_DIM = N_BINS + 5
 
+# Safety rule. The lidar sits in the robot center; the Create3 body has a radius of
+# 0.175 m, so 0.34 m leaves about 16 cm between the bumper and the obstacle.
+SAFE_DIST = 0.34      # m, measured from the robot center
+FRONT_BINS = 3        # sectors left and right of straight ahead: 3 x 15 = +-45 degrees
+
 SPEC = {'n_bins': N_BINS, 'max_range': MAX_RANGE, 'goal_scale': GOAL_SCALE,
-        'v_max': V_MAX, 'w_max': W_MAX, 'obs_dim': OBS_DIM}
+        'v_max': V_MAX, 'w_max': W_MAX, 'obs_dim': OBS_DIM,
+        'safe_dist': SAFE_DIST, 'front_bins': FRONT_BINS}
 
 
 def bin_edges():
@@ -82,6 +93,20 @@ def limit_accel(v_cmd, w_cmd, v_prev, w_prev, dt):
     dv = np.clip(v_cmd - v_prev, -DEC_V * dt, ACC_V * dt)
     dw = np.clip(w_cmd - w_prev, -ACC_W * dt, ACC_W * dt)
     return v_prev + dv, w_prev + dw
+
+
+def front_min(bins):
+    """Closest lidar reading in the front sector (+-45 degrees)."""
+    return float(np.min(bins[N_BINS // 2 - FRONT_BINS:N_BINS // 2 + FRONT_BINS]))
+
+
+def apply_safety(v, bins, safe_dist=SAFE_DIST):
+    """Safety rule: something closer than safe_dist in front -> no forward motion.
+
+    Returns (v, blocked). Turning stays allowed, so the robot can turn away.
+    """
+    blocked = front_min(bins) < safe_dist
+    return (0.0 if blocked and v > 0.0 else v), blocked
 
 
 class NumpyPolicy:

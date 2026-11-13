@@ -108,9 +108,6 @@ def nodes(context):
     if controller == 'rl':
         with open(robot_file) as f:
             robot_config = yaml.safe_load(f)
-        robot = robot_config['robot']
-        size_cm = max([math.hypot(x, y) for x, y in robot.get('footprint_cm') or []]
-                      or [robot['radius_cm']])
         policy = LaunchConfiguration('policy').perform(context) or os.path.join(
             get_package_share_directory('imdl_rl_nav'), 'policies', 'policy.npz')
         rl_nodes = [
@@ -118,7 +115,6 @@ def nodes(context):
             Node(package='imdl_rl_nav', executable='rl_controller', name='rl_controller',
                  parameters=[{
                      'policy_file': policy,
-                     'stop_dist': (size_cm + robot['safety_margin_cm'] + 5.0) / 100.0,
                      'min_range': robot_config['lidar']['ignore_closer_than_cm'] / 100.0,
                  }],
                  output='screen'),

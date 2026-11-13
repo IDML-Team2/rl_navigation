@@ -51,3 +51,30 @@ python eval.py runs/arena_ppo_seed0/policy.npz --plot eval.png
 python eval.py heading                 # baseline to beat
 cp runs/<run>/policy.npz ../imdl_nav_ws/src/imdl_rl_nav/policies/policy.npz && nav_build
 ```
+# Watch Training 
+
+```bash 
+rl_cd
+rl_watch runs/gehege_ppo_seed0 --follow
+```
+
+## Am echten Roboter von A nach B 
+
+1. Policy bereitstellen 
+
+cp training/runs/gehege_ppo_seed0/policy.npz imdl_nav_ws/src/imdl_rl_nav/policies/policy.npz
+nav_build        # im Container
+
+2.Starten 
+
+# Jetson
+ros2 launch imdl_nav robot.launch.py
+# PC, Terminal 1
+ros2 launch imdl_nav rviz.launch.py
+# PC, Terminal 2 – mit der RL-Policy
+ros2 launch imdl_nav navigation.launch.py map:=$HOME/maps/my_map.yaml controller:=rl
+
+3. Ziel eingeben im dritten Terminal
+
+ros2 run imdl_nav go_to 0.3 0.3 90        # x [m], y [m], Blickrichtung [Grad]
+ros2 run imdl_nav go_to -0.3 -0.3 0       # zurück

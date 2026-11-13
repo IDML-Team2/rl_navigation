@@ -20,6 +20,7 @@ nav_notebooks() {
 # RL training: the whole repo is mounted as /rl_navigation.
 alias rl_cd='cd /rl_navigation/training'
 alias rl_tensorboard='tensorboard --logdir /rl_navigation/training/runs --host 127.0.0.1'
+alias rl_watch='python3 /rl_navigation/training/watch.py'
 
 if [ -f /nav_ws/install/setup.bash ]; then
     source /nav_ws/install/setup.bash

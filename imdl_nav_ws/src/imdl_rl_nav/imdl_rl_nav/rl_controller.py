@@ -15,7 +15,8 @@ Per cycle (10 Hz, like the simulator):
     1. local goal = point on the path lookahead_dist ahead of the robot
     2. observation (core.build_obs) -> policy -> (v, w)
     3. last few cm: stop and turn to the goal heading (Nav2 also checks the yaw)
-    4. safety: no forward motion if something is closer than stop_dist in front
+    4. safety (core.apply_safety, same rule as in training): no forward motion if a
+       lidar reading within +-45 degrees in front is closer than stop_dist (0.34 m)
 """
 
 import math
@@ -47,7 +48,7 @@ class RLController(Node):
         self.policy = core.NumpyPolicy(policy_file)
         self.lookahead = p('lookahead_dist', 0.6).value
         self.final_tolerance = p('final_tolerance', 0.08).value    # < Nav2 xy_goal_tolerance
-        self.stop_dist = p('stop_dist', 0.24).value                # robot radius + margin + 5 cm
+        self.stop_dist = p('stop_dist', core.SAFE_DIST).value      # trained with this value
         self.min_range = p('min_range', 0.12).value                # robot.yaml ignore_closer_than_cm
         self.gate_timeout = p('gate_timeout', 0.3).value
         self.dt = 1.0 / p('rate', 10.0).value
@@ -144,11 +145,11 @@ class RLController(Node):
             v_cmd, w_cmd = core.action_to_cmd(self.policy(obs))
         self.v, self.w = core.limit_accel(v_cmd, w_cmd, self.v, self.w, self.dt)
 
-        front = bins[core.N_BINS // 2 - 3:core.N_BINS // 2 + 3].min()      # +-45 degrees
-        if front < self.stop_dist and self.v > 0.0:
-            self.get_logger().warn(f'Obstacle {front:.2f} m ahead: no forward motion',
-                                   throttle_duration_sec=1.0)
-            self.v = 0.0
+        self.v, blocked = core.apply_safety(self.v, bins, self.stop_dist)
+        if blocked:
+            self.get_logger().warn(
+                f'Obstacle {core.front_min(bins):.2f} m ahead: turning only',
+                throttle_duration_sec=1.0)
         self.publish(self.v, self.w)
 
 

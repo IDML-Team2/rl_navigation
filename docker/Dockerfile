@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-numpy \
     python3-yaml \
     python3-matplotlib \
+    python3-tk \
     jupyter-notebook \
     git \
     rsync \
