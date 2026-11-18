@@ -15,6 +15,8 @@ Milestone 2: the robot follows Nav2's path with a **trained RL policy** instead 
 | `docker/` | ROS 2 Humble container for the PC (incl. PyTorch / Stable-Baselines3); repo mounted at `/rl_navigation` |
 | `TUTORIAL_SLAM_NAVIGATION.md` | full step-by-step explanations (Milestone 1) |
 
+**Driving in the enclosure with the floor marks: [docs/BEDIENUNG.md](docs/BEDIENUNG.md).**
+
 **To run SLAM and navigation with the robot, follow
 [imdl_nav_ws/README.md](imdl_nav_ws/README.md).**
 

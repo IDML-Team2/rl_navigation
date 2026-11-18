@@ -34,14 +34,18 @@ GPU_ARGS=()
 
 # --net=host: DDS discovery of Jetson and Create3.
 # --ipc=host: FastDDS shared-memory transport works between processes.
-exec docker run -it --rm --name "${CONTAINER}" \
+# The container runs in the background: closing a terminal does not stop the others.
+# Stop it with: docker stop imdl_nav
+docker run -d --rm --name "${CONTAINER}" \
     --net=host --ipc=host --pid=host \
     -e DISPLAY="${DISPLAY:-:0}" \
-    -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}" \
+    -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-2}" \
     -v /tmp/.X11-unix:/tmp/.X11-unix \
     "${GPU_ARGS[@]}" \
     -v "${NAV_WS_DIR}":/nav_ws \
     -v "${REPO_DIR}":/rl_navigation \
     -v "${MAPS_DIR}":/root/maps \
     -v "${SCRIPT_DIR}/bashrc_ros.sh":/etc/imdl_bashrc.sh:ro \
-    "${IMAGE}" bash
+    "${IMAGE}" sleep infinity >/dev/null
+
+exec docker exec -it "${CONTAINER}" bash

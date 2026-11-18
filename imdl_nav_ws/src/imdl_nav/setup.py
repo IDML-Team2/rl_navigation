@@ -31,6 +31,8 @@ setup(
             'scan_restamper = imdl_nav.scan_restamper:main',
             'go_to = imdl_nav.go_to:main',
             'waypoints = imdl_nav.waypoints:main',
+            'drive = imdl_nav.drive:main',
+            'calibrate_marks = imdl_nav.calibrate_marks:main',
         ],
     },
 )

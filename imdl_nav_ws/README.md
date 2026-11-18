@@ -6,7 +6,8 @@ Full explanations: [TUTORIAL_SLAM_NAVIGATION.md](../TUTORIAL_SLAM_NAVIGATION.md)
 ## Start Docker on the PC
 
 Run this in **every** PC terminal. The first one starts the container, the
-others open another shell in it. Closing the first terminal stops the container.
+others open another shell in it. The container keeps running when terminals are
+closed; stop it with `docker stop imdl_nav`.
 
 ```bash
 cd ~/imdl_slam_nav/docker

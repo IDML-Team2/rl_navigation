@@ -1,0 +1,28 @@
+# The four floor marks in the enclosure: the ONE place to change them.
+#
+# Coordinates in meters from the center of the enclosure, along its walls. Where the enclosure
+# lies in the map is measured automatically when the map is saved (<map>_lage.yaml).
+# While mapping, the robot starts in the center with its nose towards +x:
+#
+#              D (-5/+5) ---------- A (+5/+5)
+#                  |                    |
+#        +y        |       (0, 0)  ---> +x  (nose while mapping)
+#        ^         |                    |
+#        |     C (-5/-5) ---------- B (+5/-5)
+#
+# Used by:  gehege_start A   (robot stands on mark A, nose towards the center)
+#           fahre B C        (drive to mark B, then to mark C)
+# No rebuild needed after changes (symlink install): just restart gehege_start.
+
+map_file: ~/maps/gehege.yaml
+
+# The robot stops this far inside a mark (per axis). The marks are close to the walls:
+# with the 0.34 m safety rule it could not drive all the way onto them.
+goal_inset_m: 0.05
+
+marks:
+  A: {x:  0.50, y:  0.50}   # +5/+5
+  B: {x:  0.50, y: -0.50}   # +5/-5
+  C: {x: -0.50, y: -0.50}   # -5/-5
+  D: {x: -0.50, y:  0.50}   # -5/+5
+  M: {x:  0.00, y:  0.00}   # center of the enclosure

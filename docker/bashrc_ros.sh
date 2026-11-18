@@ -1,8 +1,8 @@
 # Sourced by every interactive shell in the container.
 source /opt/ros/humble/setup.bash
 
-# Must match the Jetson and the Create3 (set ROS_DOMAIN_ID before ./run.sh).
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}"
+# Must match the Jetson and the Create3.
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-2}"
 export ROS_LOCALHOST_ONLY=0
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
@@ -15,6 +15,16 @@ nav_build() {
 # Notebooks; open the printed http://127.0.0.1:8888/... link in the browser on the PC.
 nav_notebooks() {
     jupyter notebook --allow-root --no-browser --ip=127.0.0.1 --notebook-dir=/nav_ws/notebooks "$@"
+}
+
+# Driving in the enclosure, see docs/BEDIENUNG.md
+gehege_start() { ros2 launch imdl_nav gehege.launch.py start:="${1:-A}" controller:="${2:-rl}"; }
+fahre() { ros2 run imdl_nav drive "$@"; }
+gehege_steuern() { ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/Robi2/cmd_vel; }
+gehege_karte_speichern() {
+    ros2 run nav2_map_server map_saver_cli -f /root/maps/gehege --free 0.196 \
+        --ros-args -p save_map_timeout:=20.0 \
+        && ros2 run imdl_nav calibrate_marks /root/maps/gehege.yaml
 }
 
 # RL training: the whole repo is mounted as /rl_navigation.
