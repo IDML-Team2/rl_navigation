@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gehege-Steuerung</title>
+<style>
+:root {
+  --bg: #eef1f4; --panel: #ffffff; --ink: #18212b; --muted: #5b6876; --line: #d8dee5;
+  --accent: #0b63ce; --accent-ink: #ffffff; --ok: #14804a; --warn: #a86400; --bad: #c4231c;
+  --ok-bg: #e2f4ea; --warn-bg: #fdf0d9; --bad-bg: #fde7e5; --off-bg: #e9edf1;
+  --map-free: #ffffff; --map-unknown: #cfd6dd; --map-wall: #27313c; --map-nogo: rgba(196,35,28,.13);
+  --scan: #e0352b; --plan: #14804a; --robot: #0b63ce; --target: #7a2fd0;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.app { min-height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  background: var(--off-bg); color: var(--muted); font-size: 13px; font-weight: 600; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn, .pill.wait { background: var(--warn-bg); color: var(--warn); }
+.pill.off { background: var(--bad-bg); color: var(--bad); }
+.pill.info { background: var(--off-bg); color: var(--ink); }
+.pill.info::before { display: none; }
+#banner { display: none; padding: 9px 14px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+#banner.show { display: block; }
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; min-height: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.mapcard { position: relative; display: flex; flex-direction: column; min-height: 420px; }
+#wrap { position: relative; flex: 1; min-height: 360px; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; border-radius: 10px 10px 0 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+aside { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+aside .card { padding: 12px 14px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+#phase { font-size: 20px; font-weight: 700; }
+#phase.driving, #phase.sending { color: var(--accent); }
+#phase.reached { color: var(--ok); }
+#phase.failed { color: var(--bad); }
+#phase.stopped, #phase.stopping { color: var(--warn); }
+#message { color: var(--muted); min-height: 21px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.stat small { color: var(--muted); }
+.marks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+button { font: inherit; font-weight: 700; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 8px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button:focus-visible { outline: 3px solid #7fb2ee; outline-offset: 1px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.selected { background: var(--target); border-color: var(--target); color: #fff; }
+#targetText { min-height: 42px; margin-bottom: 10px; }
+#targetText.bad { color: var(--bad); font-weight: 600; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+#go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); padding: 12px; font-size: 16px; }
+#go:hover:not(:disabled) { background: #0953ad; color: var(--accent-ink); }
+#stop { background: var(--bad); border-color: var(--bad); color: #fff; font-size: 22px; padding: 16px; letter-spacing: .04em; width: 100%; }
+#stop:hover:not(:disabled) { background: #a51a14; color: #fff; border-color: #a51a14; }
+.hint { color: var(--muted); font-size: 13px; text-align: center; margin-top: 6px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } .mapcard { min-height: 62vh; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Gehege-Steuerung</h1>
+    <div class="pills">
+      <span class="pill" id="pNav">Nav2</span>
+      <span class="pill" id="pPose">Position</span>
+      <span class="pill" id="pLidar">Lidar</span>
+      <span class="pill info" id="pCtl">Regler: –</span>
+    </div>
+  </header>
+  <div id="banner" role="alert"></div>
+  <main>
+    <section class="card mapcard">
+      <div id="wrap"><canvas id="map" aria-label="Karte des Geheges. Klicken setzt das Ziel, Ziehen die Blickrichtung."></canvas></div>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--robot)"></i>Roboter</span>
+        <span><i class="swatch" style="background:var(--target)"></i>Ziel</span>
+        <span><i class="swatch" style="background:var(--plan)"></i>Geplanter Weg</span>
+        <span><i class="swatch" style="background:var(--scan)"></i>Lidar</span>
+        <span><i class="swatch" style="background:var(--map-nogo);border:1px solid var(--bad)"></i>Zu nah an der Wand</span>
+      </div>
+    </section>
+    <aside>
+      <div class="card">
+        <h2>Status</h2>
+        <div id="phase">Verbinde …</div>
+        <div id="message" aria-live="polite"></div>
+        <div class="stats">
+          <div class="stat"><b id="remaining">–</b><small>Restweg</small></div>
+          <div class="stat"><b id="speed">0,00 m/s</b><small>Geschwindigkeit</small></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Ziel</h2>
+        <div class="marks" id="marks"></div>
+        <div id="targetText">Klicke auf die Karte. Ziehen legt die Blickrichtung fest.</div>
+        <div class="row">
+          <button id="go" disabled>Losfahren</button>
+          <button id="clear" disabled title="Ziel verwerfen">Löschen</button>
+        </div>
+      </div>
+      <div>
+        <button id="stop">STOPP</button>
+        <div class="hint">Leertaste stoppt jederzeit</div>
+      </div>
+    </aside>
+  </main>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx = canvas.getContext('2d');
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const PHASES = { idle: 'Bereit', sending: 'Sende Ziel', driving: 'Fährt', stopping: 'Stoppt',
+                 stopped: 'Gestoppt', reached: 'Ziel erreicht', failed: 'Fehlgeschlagen' };
+const LAYOUT = ['D', null, 'A', null, 'M', null, 'C', null, 'B'];
+let cfg = null, map = null, mapImage = null, mapVersion = -1, st = null, online = false;
+let target = null, dragging = false, postError = '';
+let view = { scale: 100, ox: 0, oy: 0, rot: 0 };
+
+const num = (v, d = 2) => v.toFixed(d).replace('.', ',');
+const deg = r => Math.round(((r * 180 / Math.PI) % 360 + 360) % 360);
+
+// -- coordinates: world (m, map frame) <-> screen (CSS pixels) ------------------------
+function toScreen(x, y) {
+  const c = Math.cos(view.rot), s = Math.sin(view.rot);
+  return [view.ox + view.scale * (x * c - y * s), view.oy - view.scale * (x * s + y * c)];
+}
+function toWorld(sx, sy) {
+  const c = Math.cos(view.rot), s = Math.sin(view.rot);
+  const vx = (sx - view.ox) / view.scale, vy = (view.oy - sy) / view.scale;
+  return [vx * c + vy * s, -vx * s + vy * c];
+}
+function fitView() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!map) return;
+  view.rot = -(cfg ? cfg.view_angle_deg : 0) * Math.PI / 180;
+  const c = Math.cos(view.rot), s = Math.sin(view.rot), w = map.width * map.resolution, h = map.height * map.resolution;
+  const pts = [[0, 0], [w, 0], [0, h], [w, h]].map(([a, b]) => {
+    const x = map.origin[0] + a, y = map.origin[1] + b; return [x * c - y * s, x * s + y * c]; });
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  view.scale = Math.min((r.width - 24) / (x1 - x0), (r.height - 24) / (y1 - y0));
+  view.ox = r.width / 2 - view.scale * (x0 + x1) / 2;
+  view.oy = r.height / 2 + view.scale * (y0 + y1) / 2;
+}
+
+// -- map ------------------------------------------------------------------------------
+function decode(b64) { return Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)); }
+function rgba(color) {
+  const p = document.createElement('canvas').getContext('2d'); p.fillStyle = color; p.fillRect(0, 0, 1, 1);
+  return p.getImageData(0, 0, 1, 1).data;
+}
+async function loadMap(version) {
+  const data = await (await fetch('/api/map')).json();
+  if (!data.width) return;
+  data.cells = decode(data.cells); data.nogo = decode(data.nogo);
+  map = data; mapVersion = version;
+  const off = document.createElement('canvas'); off.width = map.width; off.height = map.height;
+  const g = off.getContext('2d'), img = g.createImageData(map.width, map.height);
+  const free = rgba(css('--map-free')), unknown = rgba(css('--map-unknown')), wall = rgba(css('--map-wall'));
+  const tint = [247, 222, 220, 255];
+  for (let row = 0; row < map.height; row++) for (let col = 0; col < map.width; col++) {
+    const i = row * map.width + col, o = ((map.height - 1 - row) * map.width + col) * 4;
+    const c = map.cells[i] === 2 ? wall : map.cells[i] === 1 ? unknown : map.nogo[i] ? tint : free;
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0); mapImage = off; fitView(); draw();
+}
+function cellProblem(x, y) {
+  if (!map) return 'Die Karte ist noch nicht geladen.';
+  const col = Math.floor((x - map.origin[0]) / map.resolution), row = Math.floor((y - map.origin[1]) / map.resolution);
+  if (row < 0 || col < 0 || row >= map.height || col >= map.width) return 'Dieser Punkt liegt außerhalb des Geheges.';
+  const i = row * map.width + col;
+  if (map.cells[i] !== 0) return 'Dieser Punkt liegt außerhalb des Geheges.';
+  if (map.nogo[i]) return 'Zu nah an der Wand.';
+  if (st && st.scan.some(p => Math.hypot(p[0] - x, p[1] - y) < cfg.robot_radius)) return 'An diesem Punkt steht ein Hindernis.';
+  return null;
+}
+
+// -- drawing --------------------------------------------------------------------------
+function arrow(x, y, yaw, length, color) {
+  const [a, b] = toScreen(x, y), [c, d] = toScreen(x + length * Math.cos(yaw), y + length * Math.sin(yaw));
+  const t = Math.atan2(d - b, c - a);
+  ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(c + 9 * Math.cos(t), d + 9 * Math.sin(t));
+  ctx.lineTo(c + 7 * Math.cos(t + 2.4), d + 7 * Math.sin(t + 2.4));
+  ctx.lineTo(c + 7 * Math.cos(t - 2.4), d + 7 * Math.sin(t - 2.4)); ctx.fill();
+}
+function drawTarget(t, color, dashed) {
+  const [sx, sy] = toScreen(t.x, t.y), r = 0.10 * view.scale;
+  ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.setLineDash(dashed ? [6, 5] : []);
+  ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill();
+  arrow(t.x, t.y, t.yaw, 0.2, color);
+}
+function draw() {
+  const r = canvas.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  ctx.fillStyle = css('--map-unknown'); ctx.fillRect(0, 0, r.width, r.height);
+  if (!map || !mapImage) {
+    ctx.fillStyle = css('--muted'); ctx.font = '600 16px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('Warte auf die Karte von Nav2 …', r.width / 2, r.height / 2); return;
+  }
+  const [tlx, tly] = toScreen(map.origin[0], map.origin[1] + map.height * map.resolution);
+  ctx.save(); ctx.translate(tlx, tly); ctx.rotate(-view.rot);
+  ctx.scale(view.scale * map.resolution, view.scale * map.resolution);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(mapImage, 0, 0); ctx.restore();
+
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const m of (cfg ? cfg.marks : [])) {
+    const [sx, sy] = toScreen(m.x, m.y);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = css('--muted'); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 12, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = css('--ink'); ctx.font = '700 13px system-ui'; ctx.fillText(m.name, sx, sy + 1);
+  }
+  if (st) {
+    if (st.plan.length > 1) {
+      ctx.strokeStyle = css('--plan'); ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
+      st.plan.forEach((p, i) => { const [a, b] = toScreen(p[0], p[1]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); });
+      ctx.stroke();
+    }
+    ctx.fillStyle = css('--scan');
+    for (const p of st.scan) { const [a, b] = toScreen(p[0], p[1]); ctx.fillRect(a - 1.5, b - 1.5, 3, 3); }
+    if (st.goal) drawTarget(st.goal, css('--target'), false);
+  }
+  if (target) drawTarget(target, target.problem ? css('--bad') : css('--target'), true);
+  if (st && st.pose) {
+    const [sx, sy] = toScreen(st.pose.x, st.pose.y), R = cfg.robot_radius * view.scale;
+    ctx.fillStyle = 'rgba(11,99,206,.22)'; ctx.strokeStyle = css('--robot'); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(sx, sy, R, 0, 7); ctx.fill(); ctx.stroke();
+    arrow(st.pose.x, st.pose.y, st.pose.yaw, cfg.robot_radius * 0.9, css('--robot'));
+  }
+  const bar = 0.5 * view.scale, bx = r.width - bar - 16, by = r.height - 16;
+  ctx.fillStyle = css('--ink'); ctx.fillRect(bx, by, bar, 3);
+  ctx.font = '600 12px system-ui'; ctx.textBaseline = 'alphabetic'; ctx.fillText('50 cm', bx + bar / 2, by - 5);
+}
+
+// -- page state -----------------------------------------------------------------------
+function setPill(id, cls, text) { const p = $(id); p.className = 'pill ' + cls; p.textContent = text; }
+function updatePanel() {
+  const ready = online && st && !st.block;
+  const banner = !online ? 'Keine Verbindung zur Steuerung. Läuft „gehege_gui“ noch? Notaus: Ctrl+C im Terminal von gehege_start.'
+    : st ? [st.block, ...st.warnings].filter(Boolean).join(' ') : '';
+  $('banner').textContent = banner; $('banner').classList.toggle('show', !!banner);
+  if (st) {
+    const h = st.health;
+    setPill('pNav', h.nav, { ok: 'Nav2 aktiv', wait: 'Nav2 startet', off: 'Nav2 aus' }[h.nav]);
+    setPill('pPose', h.pose, { ok: 'Position gut', warn: 'Position unsicher', off: 'Position fehlt' }[h.pose]);
+    setPill('pLidar', h.lidar, h.lidar === 'ok' ? 'Lidar aktiv' : 'Lidar aus');
+    $('pCtl').textContent = 'Regler: ' + h.controller;
+    $('phase').textContent = PHASES[st.phase] || st.phase; $('phase').className = st.phase;
+    $('message').textContent = postError || st.message;
+    $('remaining').textContent = st.remaining === null ? '–' : num(st.remaining) + ' m';
+    $('speed').textContent = num(Math.abs(st.velocity.v)) + ' m/s';
+  }
+  if (target) target.problem = cellProblem(target.x, target.y);
+  const text = $('targetText');
+  if (!target) { text.textContent = 'Klicke auf die Karte. Ziehen legt die Blickrichtung fest.'; text.className = ''; }
+  else if (target.problem) { text.textContent = target.problem; text.className = 'bad'; }
+  else { text.className = ''; text.textContent = `${target.label}: x ${num(target.x)} m, y ${num(target.y)} m, Blickrichtung ${deg(target.yaw)}°`; }
+  $('go').disabled = !(ready && target && !target.problem);
+  $('go').textContent = st && ['driving', 'sending'].includes(st.phase) && target ? 'Neues Ziel anfahren' : 'Losfahren';
+  $('clear').disabled = !target;
+  document.querySelectorAll('.marks button').forEach(b => b.classList.toggle('selected', !!target && target.label === 'Marke ' + b.textContent));
+}
+function setTarget(t) { target = t; postError = ''; updatePanel(); draw(); }
+function buildMarks() {
+  const box = $('marks');
+  LAYOUT.forEach(name => {
+    const m = name && cfg.marks.find(k => k.name === name);
+    if (!m) { box.appendChild(document.createElement('span')); return; }
+    const b = document.createElement('button'); b.textContent = name; b.title = 'Marke ' + name + ' als Ziel wählen';
+    b.onclick = () => setTarget({ x: m.goal.x, y: m.goal.y, yaw: m.goal.yaw, label: 'Marke ' + name });
+    box.appendChild(b);
+  });
+  if (!cfg.marks.length) box.style.display = 'none';
+}
+
+// -- input ----------------------------------------------------------------------------
+function pointerPos(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+canvas.addEventListener('pointerdown', e => {
+  if (!map) return;
+  canvas.setPointerCapture(e.pointerId); dragging = true;
+  const [x, y] = toWorld(...pointerPos(e));
+  const yaw = st && st.pose ? Math.atan2(y - st.pose.y, x - st.pose.x) : 0;
+  setTarget({ x, y, yaw, label: 'Punkt' });
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging || !target) return;
+  const [sx, sy] = pointerPos(e), [tx, ty] = toScreen(target.x, target.y);
+  if (Math.hypot(sx - tx, sy - ty) < 10) return;
+  const [x, y] = toWorld(sx, sy);
+  target.yaw = Math.atan2(y - target.y, x - target.x); updatePanel(); draw();
+});
+const endDrag = () => { dragging = false; };
+canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+
+async function post(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  if (!res.ok) throw new Error((await res.json()).error || 'Fehler');
+}
+$('go').onclick = async () => {
+  if (!target || target.problem) return;
+  try { await post('/api/goal', { x: target.x, y: target.y, yaw: target.yaw, label: target.label }); setTarget(null); }
+  catch (err) { postError = err.message; updatePanel(); }
+};
+$('clear').onclick = () => setTarget(null);
+async function stopRobot() {
+  postError = '';
+  try { await post('/api/stop'); } catch (err) { postError = 'STOPP nicht angekommen! Ctrl+C im Terminal von gehege_start.'; updatePanel(); }
+}
+$('stop').onclick = stopRobot;
+window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) stopRobot(); } });
+window.addEventListener('resize', () => { fitView(); draw(); });
+
+// -- polling --------------------------------------------------------------------------
+async function poll() {
+  try {
+    const res = await fetch('/api/state', { signal: AbortSignal.timeout(1500) });
+    st = await res.json(); online = !!st.health;
+    if (online && st.map_version !== mapVersion && st.map_version > 0) await loadMap(st.map_version);
+  } catch (err) { online = false; }
+  updatePanel(); draw();
+  setTimeout(poll, 200);
+}
+(async function start() {
+  for (;;) {
+    try { cfg = await (await fetch('/api/config')).json(); break; }
+    catch (err) { await new Promise(r => setTimeout(r, 1000)); }
+  }
+  buildMarks(); fitView(); poll();
+})();
+</script>
+</body>
+</html>

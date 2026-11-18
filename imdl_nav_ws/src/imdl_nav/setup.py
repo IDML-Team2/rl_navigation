@@ -17,6 +17,7 @@ setup(
         ('share/' + package_name + '/config', glob('config/*.yaml')),
         ('share/' + package_name + '/rviz', glob('rviz/*.rviz')),
         ('share/' + package_name + '/behavior_trees', glob('behavior_trees/*.xml')),
+        ('share/' + package_name + '/gui', glob('gui/*.html')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -33,6 +34,7 @@ setup(
             'waypoints = imdl_nav.waypoints:main',
             'drive = imdl_nav.drive:main',
             'calibrate_marks = imdl_nav.calibrate_marks:main',
+            'gui = imdl_nav.gui:main',
         ],
     },
 )

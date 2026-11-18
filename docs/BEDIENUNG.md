@@ -45,6 +45,24 @@ fahre M          # in die Mitte
 
 Zum Vergleich mit dem klassischen Nav2-Regler: `gehege_start A rpp`.
 
+## Fahren mit der Weboberfläche
+
+Statt `fahre` kannst du den Roboter im Browser überall hinschicken. `gehege_start` muss dafür laufen.
+
+**PC, Terminal 2:**
+
+```bash
+gehege_gui
+```
+
+Dann im Browser auf dem PC **http://127.0.0.1:8080** öffnen.
+
+1. Auf die Karte klicken oder eine Marke wählen. Ziehen legt die Blickrichtung am Ziel fest.
+2. **Losfahren** drücken.
+3. **STOPP** oder die Leertaste hält den Roboter an.
+
+Rot getönte Bereiche liegen zu nah an der Wand und können nicht als Ziel gewählt werden.
+
 ## Einmalig: Karte erstellen
 
 Nur beim ersten Mal nötig, oder wenn die Wände verschoben wurden. Hindernisse dabei aus dem Gehege nehmen.

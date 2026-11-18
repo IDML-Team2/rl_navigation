@@ -20,6 +20,7 @@ nav_notebooks() {
 # Driving in the enclosure, see docs/BEDIENUNG.md
 gehege_start() { ros2 launch imdl_nav gehege.launch.py start:="${1:-A}" controller:="${2:-rl}"; }
 fahre() { ros2 run imdl_nav drive "$@"; }
+gehege_gui() { ros2 run imdl_nav gui "$@"; }
 gehege_steuern() { ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/Robi2/cmd_vel; }
 gehege_karte_speichern() {
     ros2 run nav2_map_server map_saver_cli -f /root/maps/gehege --free 0.196 \
