@@ -12,7 +12,7 @@ Die vier Bodenmarkierungen heißen **A, B, C, D**, die Mitte heißt **M**:
 
 Terminals:
 
-- **Jetson:** `ssh jetson@JETSON_IP`
+- **Jetson:** `ssh jetson@10.23.64.142`
 - **PC:** `cd ~/rl_navigation/docker && ./run.sh`, dann auf `root@...` warten. Das gilt für jedes PC-Terminal.
 
 ## Täglich fahren

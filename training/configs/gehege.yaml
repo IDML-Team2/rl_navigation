@@ -1,6 +1,6 @@
 # Our setup: Create3 (35 cm diameter, lidar in the center) in the 1.6 x 1.6 m enclosure
 # with always 2 objects of 16-25 cm diameter.
-# Safety rule: a lidar reading in front closer than 0.34 m -> no forward motion, the
+# Safety rule: a lidar reading in front closer than 0.28 m -> no forward motion, the
 # robot has to turn away and find another way to the goal (core.py, also on the robot).
 #
 #   python train.py --config configs/gehege.yaml
@@ -18,8 +18,8 @@ eval_episodes: 100
 env:
   # Every episode picks one of these at random:
   #   arena:1.8x1.8    -> our enclosure: 1.6 x 1.6 m free inside (generated walls are 10 cm thick)
-  #   maps/my_map.yaml -> the real enclosure from SLAM (irregular walls, slightly rotated)
-  map: [arena:1.8x1.8, maps/my_map.yaml]
+  #   maps/gehege.yaml -> the real enclosure from SLAM (map of 18.11.2026, = ~/maps/gehege.yaml)
+  map: [arena:1.8x1.8, maps/gehege.yaml]
   map_weights: [2, 1]
   robot_radius: 0.175           # Create3 body: 35 cm diameter. Touching something = collision
   goal_min_dist: 0.4

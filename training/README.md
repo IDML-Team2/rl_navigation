@@ -36,7 +36,7 @@ generated 1.6 m box or the real `my_map`, **always 2 objects** of 16–25 cm dia
 the episodes one of them stands between start and goal. Layouts where the goal is cut off are drawn again.
 
 **Safety rule** (`core.apply_safety`, the same code in the simulator and in the ROS node): if a lidar
-reading in front (±45°) is closer than **0.34 m** (from the robot center), the robot cannot drive
+reading in front (±45°) is closer than **0.28 m** (from the robot center), the robot cannot drive
 forward. It can only turn – so the policy has to learn to turn away and go around.
 
 ```bash
@@ -58,7 +58,7 @@ rl_watch runs/gehege_ppo_seed0 --compare --save compare.gif --episodes 6     # a
 rl_watch heading --config configs/gehege.yaml                                # the baseline
 ```
 
-Dark disc with white nose = robot, blue rays = the 24 lidar sectors, wedge in front = the 0.34 m
+Dark disc with white nose = robot, blue rays = the 24 lidar sectors, wedge in front = the 0.28 m
 safety zone (red = too close, turning only), orange = objects, green rings = goal. Run it in a
 second container shell (`./run.sh` again). `--speed 6` = faster, close the window to stop.
 `rl_tensorboard` shows the raw PPO curves.
@@ -74,4 +74,4 @@ second container shell (`./run.sh` again). `--speed 6` = faster, close the windo
 5. Compare RL vs `controller:=rpp` on the same `waypoints.yaml` (success rate, time, collisions).
 
 `configs/default.yaml` (empty 4 × 4 m arena) and `configs/my_map.yaml` are simpler exercises.
-Policies trained before the 0.34 m rule (other `core.SPEC`) are refused when loaded: retrain.
+Policies trained with another rule distance (other `core.SPEC`) are refused when loaded: retrain.

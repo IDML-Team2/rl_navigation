@@ -64,12 +64,14 @@ def test_gehege_config():
 
 def test_safety_rule():
     """Facing a wall closer than SAFE_DIST: full speed ahead does not move the robot."""
-    env = NavEnv({'map': 'arena:4x4', 'n_obstacles': [0, 0], 'scan_noise_std': 0, 'scan_dropout': 0})
+    env = NavEnv({'map': 'arena:4x4', 'n_obstacles': [0, 0], 'scan_noise_std': 0, 'scan_dropout': 0,
+                  'robot_radius': 0.1})
     env.reset(seed=0)
-    env.x, env.y, env.yaw = 1.6, 0.0, 0.0                 # wall at x ~ 1.9 -> 0.3 m ahead
+    env.x, env.y, env.yaw = 1.75, 0.0, 0.0                # wall at x ~ 1.9 -> 0.15 m ahead
+    env.v = env.w = 0.0
     env._obs()
     for _ in range(20):
         _obs, _r, term, _trunc, _info = env.step(np.array([1.0, 0.0]))
-    assert env.blocked and not term and abs(env.x - 1.6) < 1e-6
+    assert env.blocked and not term and abs(env.x - 1.75) < 1e-6
     v, blocked = core.apply_safety(0.1, np.full(core.N_BINS, 1.0))
     assert v == 0.1 and not blocked

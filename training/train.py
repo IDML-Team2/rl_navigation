@@ -1,6 +1,6 @@
 """Train a PPO navigation policy in the 2D simulator.
 
-    python train.py --config configs/gehege.yaml      # our enclosure, 0.34 m safety rule
+    python train.py --config configs/gehege.yaml      # our enclosure, 0.28 m safety rule
     python train.py --config configs/gehege.yaml --seed 1     # run several seeds!
     python watch.py runs/gehege_ppo_seed0 --follow    # second terminal: watch it learn
 

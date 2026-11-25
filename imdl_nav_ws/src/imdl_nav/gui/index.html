@@ -1,117 +1,227 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gehege-Steuerung</title>
+<title>Enclosure Control</title>
 <style>
 :root {
-  --bg: #eef1f4; --panel: #ffffff; --ink: #18212b; --muted: #5b6876; --line: #d8dee5;
-  --accent: #0b63ce; --accent-ink: #ffffff; --ok: #14804a; --warn: #a86400; --bad: #c4231c;
-  --ok-bg: #e2f4ea; --warn-bg: #fdf0d9; --bad-bg: #fde7e5; --off-bg: #e9edf1;
-  --map-free: #ffffff; --map-unknown: #cfd6dd; --map-wall: #27313c; --map-nogo: rgba(196,35,28,.13);
-  --scan: #e0352b; --plan: #14804a; --robot: #0b63ce; --target: #7a2fd0;
+  color-scheme: dark;
+  --bg: #0b1017; --bg2: #0f1620; --panel: rgba(22, 30, 41, .82); --panel-solid: #161e29;
+  --line: rgba(148, 163, 184, .14); --line-strong: rgba(148, 163, 184, .28);
+  --ink: #e6edf5; --muted: #8b9bb0; --faint: #5d6b7e;
+  --accent: #4f8cff; --accent2: #7c5cff; --ok: #34d399; --warn: #fbbf24; --bad: #f43f5e;
+  --map-free: #1a2431; --map-unknown: #0d131b; --map-wall: #4a5260; --map-grid: rgba(148, 163, 184, .07);
+  --nogo: [244, 114, 182, 95]; --nogo-band: rgba(244, 114, 182, .37);
+  --scan: #ff6b81; --plan: #34d399; --robot: #4f8cff; --target: #b78cff; --trail: rgba(79, 140, 255, .35);
+  --shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 1px 0 rgba(255, 255, 255, .03) inset;
+  --radius: 16px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #eef2f7; --bg2: #e6ebf2; --panel: rgba(255, 255, 255, .86); --panel-solid: #ffffff;
+    --line: rgba(15, 23, 42, .09); --line-strong: rgba(15, 23, 42, .18);
+    --ink: #0f172a; --muted: #5b6b80; --faint: #94a3b8;
+    --map-free: #ffffff; --map-unknown: #dfe5ee; --map-wall: #3b4250; --map-grid: rgba(15, 23, 42, .05);
+    --nogo: [251, 207, 232, 255]; --nogo-band: rgba(244, 114, 182, .26);
+    --scan: #e11d48; --plan: #059669; --robot: #2563eb; --target: #7c3aed; --trail: rgba(37, 99, 235, .3);
+    --shadow: 0 10px 30px rgba(15, 23, 42, .08), 0 1px 2px rgba(15, 23, 42, .06);
+  }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink);
-  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-.app { min-height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
-.pills { display: flex; gap: 6px; flex-wrap: wrap; }
-.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-  background: var(--off-bg); color: var(--muted); font-size: 13px; font-weight: 600; }
-.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.pill.ok { background: var(--ok-bg); color: var(--ok); }
-.pill.warn, .pill.wait { background: var(--warn-bg); color: var(--warn); }
-.pill.off { background: var(--bad-bg); color: var(--bad); }
-.pill.info { background: var(--off-bg); color: var(--ink); }
-.pill.info::before { display: none; }
-#banner { display: none; padding: 9px 14px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }
-#banner.show { display: block; }
-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; min-height: 0; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-.mapcard { position: relative; display: flex; flex-direction: column; min-height: 420px; }
-#wrap { position: relative; flex: 1; min-height: 360px; }
-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; border-radius: 10px 10px 0 0; }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
-.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-aside { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-aside .card { padding: 12px 14px; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
-#phase { font-size: 20px; font-weight: 700; }
-#phase.driving, #phase.sending { color: var(--accent); }
-#phase.reached { color: var(--ok); }
-#phase.failed { color: var(--bad); }
-#phase.stopped, #phase.stopping { color: var(--warn); }
-#message { color: var(--muted); min-height: 21px; }
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
-.stat small { color: var(--muted); }
-.marks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
-button { font: inherit; font-weight: 700; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 8px; cursor: pointer; }
+body {
+  margin: 0; color: var(--ink);
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(79, 140, 255, .12), transparent 60%),
+              radial-gradient(900px 500px at 110% 10%, rgba(124, 92, 255, .10), transparent 60%), var(--bg);
+  font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.app { min-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 14px 18px 18px; }
+
+/* header */
+header { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.logo { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 6px 18px rgba(79, 140, 255, .35); }
+.logo svg { width: 22px; height: 22px; }
+h1 { font-size: 19px; margin: 0; letter-spacing: -.02em; font-weight: 700; }
+.sub { color: var(--muted); font-size: 13px; margin-top: -1px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 600;
+  backdrop-filter: blur(10px); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.chip.ok i { background: var(--ok); box-shadow: 0 0 0 4px rgba(52, 211, 153, .15); }
+.chip.warn i, .chip.wait i { background: var(--warn); box-shadow: 0 0 0 4px rgba(251, 191, 36, .15); }
+.chip.off i { background: var(--bad); box-shadow: 0 0 0 4px rgba(244, 63, 94, .15); }
+.chip.ok, .chip.warn, .chip.wait, .chip.off { color: var(--ink); }
+.chip.ctl { color: var(--ink); }
+.chip.ctl b { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+
+/* layout */
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; min-height: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); backdrop-filter: blur(14px); }
+
+/* map */
+.mapcard { position: relative; overflow: hidden; min-height: 460px; display: flex; }
+#wrap { position: relative; flex: 1; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+#banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%) translateY(-8px); z-index: 2;
+  max-width: calc(100% - 28px); padding: 10px 16px; border-radius: 12px; font-weight: 600; font-size: 14px;
+  background: rgba(244, 63, 94, .14); color: var(--bad); border: 1px solid rgba(244, 63, 94, .35);
+  backdrop-filter: blur(10px); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+#banner.show { opacity: 1; transform: translateX(-50%); }
+.legend { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 1; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 600;
+  backdrop-filter: blur(10px); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.hintbox { position: absolute; right: 14px; top: 14px; z-index: 1; padding: 6px 10px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12px; backdrop-filter: blur(10px); }
+
+/* side panel */
+aside { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+aside .card { padding: 16px 18px; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 0 0 12px; font-weight: 700; }
+.phase { display: flex; align-items: center; gap: 12px; }
+.ring { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: rgba(148, 163, 184, .12); color: var(--muted); }
+.ring svg { width: 20px; height: 20px; }
+.phase[data-p="driving"] .ring, .phase[data-p="sending"] .ring { background: rgba(79, 140, 255, .16); color: var(--accent);
+  animation: pulse 1.6s ease-out infinite; }
+.phase[data-p="reached"] .ring { background: rgba(52, 211, 153, .16); color: var(--ok); }
+.phase[data-p="failed"] .ring { background: rgba(244, 63, 94, .16); color: var(--bad); }
+.phase[data-p="stopped"] .ring, .phase[data-p="stopping"] .ring { background: rgba(251, 191, 36, .16); color: var(--warn); }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(79, 140, 255, .45); } 100% { box-shadow: 0 0 0 14px rgba(79, 140, 255, 0); } }
+#phase { font-size: 22px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; }
+#message { color: var(--muted); font-size: 13.5px; min-height: 19px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+.stat { background: rgba(148, 163, 184, .07); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.stat b { display: block; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat small { color: var(--muted); font-size: 12px; }
+.bar { height: 4px; border-radius: 4px; background: rgba(148, 163, 184, .16); margin-top: 8px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .25s ease; }
+
+/* marks: a small sketch of the enclosure */
+.enclosure { position: relative; aspect-ratio: 1.6 / 1; border-radius: 14px; margin-bottom: 14px;
+  background: linear-gradient(var(--map-grid) 1px, transparent 1px) 0 0 / 20px 20px,
+              linear-gradient(90deg, var(--map-grid) 1px, transparent 1px) 0 0 / 20px 20px, rgba(148, 163, 184, .06);
+  border: 1px dashed var(--line-strong); }
+.mark { position: absolute; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%;
+  padding: 0; font-size: 16px; font-weight: 800; transition: background .15s, border-color .15s, box-shadow .15s, color .15s; }
+.mark:active:not(:disabled) { transform: translate(-50%, -50%); }   /* marks stay in place when clicked */
+.mark[data-n="D"] { left: 15%; top: 22%; } .mark[data-n="A"] { left: 85%; top: 22%; }
+.mark[data-n="C"] { left: 15%; top: 78%; } .mark[data-n="B"] { left: 85%; top: 78%; }
+.mark[data-n="M"] { left: 50%; top: 50%; }
+button { font: inherit; font-weight: 700; border-radius: 12px; border: 1px solid var(--line-strong);
+  background: var(--panel-solid); color: var(--ink); padding: 10px 14px; cursor: pointer;
+  transition: transform .08s ease, background .15s, border-color .15s, box-shadow .15s, color .15s; }
 button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-button:focus-visible { outline: 3px solid #7fb2ee; outline-offset: 1px; }
-button:disabled { opacity: .5; cursor: not-allowed; }
-button.selected { background: var(--target); border-color: var(--target); color: #fff; }
-#targetText { min-height: 42px; margin-bottom: 10px; }
+button:active:not(:disabled) { transform: translateY(1px) scale(.99); }
+button:focus-visible { outline: 3px solid rgba(79, 140, 255, .55); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.mark.selected { background: linear-gradient(135deg, var(--target), var(--accent2)); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 18px rgba(124, 92, 255, .45); }
+.mark.selected:hover { color: #fff; }
+#targetText { min-height: 40px; margin-bottom: 14px; color: var(--muted); font-size: 13.5px; }
+#targetText b { color: var(--ink); }
 #targetText.bad { color: var(--bad); font-weight: 600; }
-.row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
-#go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); padding: 12px; font-size: 16px; }
-#go:hover:not(:disabled) { background: #0953ad; color: var(--accent-ink); }
-#stop { background: var(--bad); border-color: var(--bad); color: #fff; font-size: 22px; padding: 16px; letter-spacing: .04em; width: 100%; }
-#stop:hover:not(:disabled) { background: #a51a14; color: #fff; border-color: #a51a14; }
-.hint { color: var(--muted); font-size: 13px; text-align: center; margin-top: 6px; }
-@media (max-width: 900px) { main { grid-template-columns: 1fr; } .mapcard { min-height: 62vh; } }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+#go { background: linear-gradient(135deg, var(--accent), var(--accent2)); border: 0; color: #fff; padding: 13px;
+  font-size: 15.5px; box-shadow: 0 8px 22px rgba(79, 140, 255, .35); }
+#go:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+#go:disabled { box-shadow: none; }
+#clear { background: transparent; color: var(--muted); }
+
+/* stop */
+.stopcard { padding: 0 !important; overflow: hidden; }
+#stop { width: 100%; border: 0; border-radius: var(--radius); padding: 18px; font-size: 20px; letter-spacing: .14em;
+  color: #fff; background: linear-gradient(135deg, #f43f5e, #e11d48); box-shadow: 0 10px 26px rgba(244, 63, 94, .35);
+  display: flex; align-items: center; justify-content: center; gap: 12px; }
+#stop:hover { color: #fff; filter: brightness(1.07); }
+#stop svg { width: 22px; height: 22px; }
+.kbd { display: block; text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+kbd { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--line-strong); border-bottom-width: 2px; background: var(--panel-solid); color: var(--ink); }
+
+@media (max-width: 960px) { main { grid-template-columns: 1fr; } .mapcard { min-height: 62vh; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <h1>Gehege-Steuerung</h1>
-    <div class="pills">
-      <span class="pill" id="pNav">Nav2</span>
-      <span class="pill" id="pPose">Position</span>
-      <span class="pill" id="pLidar">Lidar</span>
-      <span class="pill info" id="pCtl">Regler: –</span>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 12l5-3"/><circle cx="12" cy="12" r="1.6" fill="#fff"/></svg>
+      </div>
+      <div>
+        <h1>Enclosure Control</h1>
+        <div class="sub">Create3 · RL navigation</div>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip" id="pNav"><i></i><span>Nav2</span></span>
+      <span class="chip" id="pPose"><i></i><span>Pose</span></span>
+      <span class="chip" id="pLidar"><i></i><span>Lidar</span></span>
+      <span class="chip ctl" id="pCtl">Controller: <b>–</b></span>
     </div>
   </header>
-  <div id="banner" role="alert"></div>
   <main>
     <section class="card mapcard">
-      <div id="wrap"><canvas id="map" aria-label="Karte des Geheges. Klicken setzt das Ziel, Ziehen die Blickrichtung."></canvas></div>
-      <div class="legend">
-        <span><i class="swatch" style="background:var(--robot)"></i>Roboter</span>
-        <span><i class="swatch" style="background:var(--target)"></i>Ziel</span>
-        <span><i class="swatch" style="background:var(--plan)"></i>Geplanter Weg</span>
-        <span><i class="swatch" style="background:var(--scan)"></i>Lidar</span>
-        <span><i class="swatch" style="background:var(--map-nogo);border:1px solid var(--bad)"></i>Zu nah an der Wand</span>
+      <div id="wrap">
+        <canvas id="map" aria-label="Map of the enclosure. Click sets the goal, drag sets the heading."></canvas>
+        <div id="banner" role="alert"></div>
+        <div class="hintbox">Click = goal · Drag = heading</div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--robot)"></i>Robot</span>
+          <span><i class="dot" style="background:var(--target)"></i>Goal</span>
+          <span><i class="dot" style="background:var(--plan)"></i>Path</span>
+          <span><i class="dot" style="background:var(--scan)"></i>Lidar</span>
+          <span><i class="dot" style="background:#f472b6"></i>Too close to the wall</span>
+        </div>
       </div>
     </section>
     <aside>
       <div class="card">
         <h2>Status</h2>
-        <div id="phase">Verbinde …</div>
-        <div id="message" aria-live="polite"></div>
+        <div class="phase" id="phaseBox" data-p="idle">
+          <div class="ring" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </div>
+          <div>
+            <div id="phase">Connecting …</div>
+            <div id="message" aria-live="polite"></div>
+          </div>
+        </div>
         <div class="stats">
-          <div class="stat"><b id="remaining">–</b><small>Restweg</small></div>
-          <div class="stat"><b id="speed">0,00 m/s</b><small>Geschwindigkeit</small></div>
+          <div class="stat"><b id="remaining">–</b><small>Remaining</small><div class="bar"><i id="remainBar"></i></div></div>
+          <div class="stat"><b id="speed">0,00</b><small>m/s</small><div class="bar"><i id="speedBar"></i></div></div>
+          <div class="stat"><b id="turn">0,0</b><small>rad/s</small><div class="bar"><i id="turnBar"></i></div></div>
         </div>
       </div>
       <div class="card">
-        <h2>Ziel</h2>
-        <div class="marks" id="marks"></div>
-        <div id="targetText">Klicke auf die Karte. Ziehen legt die Blickrichtung fest.</div>
+        <h2>Goal</h2>
+        <div class="enclosure" id="marks" aria-label="Floor marks in the enclosure"></div>
+        <div id="targetText">Pick a floor mark or click on the map.</div>
         <div class="row">
-          <button id="go" disabled>Losfahren</button>
-          <button id="clear" disabled title="Ziel verwerfen">Löschen</button>
+          <button id="go" disabled>Drive</button>
+          <button id="clear" disabled title="Discard the goal">Clear</button>
         </div>
       </div>
       <div>
-        <button id="stop">STOPP</button>
-        <div class="hint">Leertaste stoppt jederzeit</div>
+        <div class="card stopcard">
+          <button id="stop">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            STOP
+          </button>
+        </div>
+        <span class="kbd"><kbd>Space</kbd> stops at any time</span>
       </div>
     </aside>
   </main>
@@ -121,14 +231,22 @@ button.selected { background: var(--target); border-color: var(--target); color:
 const $ = id => document.getElementById(id);
 const canvas = $('map'), ctx = canvas.getContext('2d');
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const PHASES = { idle: 'Bereit', sending: 'Sende Ziel', driving: 'Fährt', stopping: 'Stoppt',
-                 stopped: 'Gestoppt', reached: 'Ziel erreicht', failed: 'Fehlgeschlagen' };
-const LAYOUT = ['D', null, 'A', null, 'M', null, 'C', null, 'B'];
+const PHASES = { idle: 'Ready', sending: 'Sending goal …', driving: 'Driving', stopping: 'Stopping …',
+                 stopped: 'Stopped', reached: 'Goal reached', failed: 'Failed' };
+const ICONS = {
+  idle: '<circle cx="12" cy="12" r="3"/>',
+  sending: '<path d="M5 12h14M13 6l6 6-6 6"/>', driving: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  stopping: '<rect x="7" y="7" width="10" height="10" rx="2"/>', stopped: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  reached: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', failed: '<path d="M7 7l10 10M17 7L7 17"/>',
+};
+const V_FULL = 0.2, W_FULL = 1.5;            // only for the small bars
 let cfg = null, map = null, mapImage = null, mapVersion = -1, st = null, online = false;
-let target = null, dragging = false, postError = '';
+let target = null, dragging = false, postError = '', startRemaining = null;
 let view = { scale: 100, ox: 0, oy: 0, rot: 0 };
+let shown = null;                            // robot pose drawn on screen, eased towards st.pose
+const trail = [];
 
-const num = (v, d = 2) => v.toFixed(d).replace('.', ',');
+const num = (v, d = 2) => v.toFixed(d);
 const deg = r => Math.round(((r * 180 / Math.PI) % 360 + 360) % 360);
 
 // -- coordinates: world (m, map frame) <-> screen (CSS pixels) ------------------------
@@ -152,9 +270,9 @@ function fitView() {
     const x = map.origin[0] + a, y = map.origin[1] + b; return [x * c - y * s, x * s + y * c]; });
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  view.scale = Math.min((r.width - 24) / (x1 - x0), (r.height - 24) / (y1 - y0));
+  view.scale = Math.min((r.width - 60) / (x1 - x0), (r.height - 90) / (y1 - y0));
   view.ox = r.width / 2 - view.scale * (x0 + x1) / 2;
-  view.oy = r.height / 2 + view.scale * (y0 + y1) / 2;
+  view.oy = r.height / 2 - 10 + view.scale * (y0 + y1) / 2;
 }
 
 // -- map ------------------------------------------------------------------------------
@@ -163,130 +281,250 @@ function rgba(color) {
   const p = document.createElement('canvas').getContext('2d'); p.fillStyle = color; p.fillRect(0, 0, 1, 1);
   return p.getImageData(0, 0, 1, 1).data;
 }
+function renderMap() {
+  if (!map) return;
+  const off = document.createElement('canvas'); off.width = map.width; off.height = map.height;
+  const g = off.getContext('2d'), img = g.createImageData(map.width, map.height);
+  const free = rgba(css('--map-free')), unknown = rgba(css('--map-unknown')), wall = rgba(css('--map-wall'));
+  const [nr, ng, nb, na] = JSON.parse(css('--nogo')), k = na / 255;
+  const tint = [free[0] * (1 - k) + nr * k, free[1] * (1 - k) + ng * k, free[2] * (1 - k) + nb * k, 255];
+  for (let row = 0; row < map.height; row++) for (let col = 0; col < map.width; col++) {
+    const i = row * map.width + col, o = ((map.height - 1 - row) * map.width + col) * 4;
+    // with a measured outline (cfg.enclosure) the raw wall cells are only a faint trace: the
+    // straight outline is drawn on top, so the 3 cm stair steps of the rotated map do not show
+    const rawWall = cfg && cfg.enclosure ? [wall[0], wall[1], wall[2], 70] : wall;
+    const nogo = map.nogo[i] && !(cfg && cfg.enclosure);    // with an outline the band is drawn straight
+    const c = map.cells[i] === 2 ? rawWall : map.cells[i] === 1 ? [0, 0, 0, 0] : nogo ? tint : free;
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = c[3];
+  }
+  g.putImageData(img, 0, 0); mapImage = off;
+}
 async function loadMap(version) {
   const data = await (await fetch('/api/map')).json();
   if (!data.width) return;
   data.cells = decode(data.cells); data.nogo = decode(data.nogo);
-  map = data; mapVersion = version;
-  const off = document.createElement('canvas'); off.width = map.width; off.height = map.height;
-  const g = off.getContext('2d'), img = g.createImageData(map.width, map.height);
-  const free = rgba(css('--map-free')), unknown = rgba(css('--map-unknown')), wall = rgba(css('--map-wall'));
-  const tint = [247, 222, 220, 255];
-  for (let row = 0; row < map.height; row++) for (let col = 0; col < map.width; col++) {
-    const i = row * map.width + col, o = ((map.height - 1 - row) * map.width + col) * 4;
-    const c = map.cells[i] === 2 ? wall : map.cells[i] === 1 ? unknown : map.nogo[i] ? tint : free;
-    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
-  }
-  g.putImageData(img, 0, 0); mapImage = off; fitView(); draw();
+  map = data; mapVersion = version; renderMap(); fitView();
 }
 function cellProblem(x, y) {
-  if (!map) return 'Die Karte ist noch nicht geladen.';
+  if (!map) return 'The map is not loaded yet.';
   const col = Math.floor((x - map.origin[0]) / map.resolution), row = Math.floor((y - map.origin[1]) / map.resolution);
-  if (row < 0 || col < 0 || row >= map.height || col >= map.width) return 'Dieser Punkt liegt außerhalb des Geheges.';
+  if (row < 0 || col < 0 || row >= map.height || col >= map.width) return 'This point is outside the enclosure.';
   const i = row * map.width + col;
-  if (map.cells[i] !== 0) return 'Dieser Punkt liegt außerhalb des Geheges.';
-  if (map.nogo[i]) return 'Zu nah an der Wand.';
-  if (st && st.scan.some(p => Math.hypot(p[0] - x, p[1] - y) < cfg.robot_radius)) return 'An diesem Punkt steht ein Hindernis.';
+  if (map.cells[i] !== 0) return 'This point is outside the enclosure.';
+  if (map.nogo[i]) return 'Too close to the wall.';
+  if (st && st.scan.some(p => Math.hypot(p[0] - x, p[1] - y) < cfg.robot_radius)) return 'There is an obstacle at this point.';
   return null;
 }
 
 // -- drawing --------------------------------------------------------------------------
-function arrow(x, y, yaw, length, color) {
-  const [a, b] = toScreen(x, y), [c, d] = toScreen(x + length * Math.cos(yaw), y + length * Math.sin(yaw));
-  const t = Math.atan2(d - b, c - a);
-  ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(c + 9 * Math.cos(t), d + 9 * Math.sin(t));
-  ctx.lineTo(c + 7 * Math.cos(t + 2.4), d + 7 * Math.sin(t + 2.4));
-  ctx.lineTo(c + 7 * Math.cos(t - 2.4), d + 7 * Math.sin(t - 2.4)); ctx.fill();
+function chevron(x, y, yaw, size, color) {
+  const [sx, sy] = toScreen(x, y), [tx, ty] = toScreen(x + Math.cos(yaw), y + Math.sin(yaw));
+  const t = Math.atan2(ty - sy, tx - sx);
+  ctx.fillStyle = color; ctx.beginPath();
+  ctx.moveTo(sx + size * Math.cos(t), sy + size * Math.sin(t));
+  ctx.lineTo(sx + size * .55 * Math.cos(t + 2.45), sy + size * .55 * Math.sin(t + 2.45));
+  ctx.lineTo(sx + size * .2 * Math.cos(t + Math.PI), sy + size * .2 * Math.sin(t + Math.PI));
+  ctx.lineTo(sx + size * .55 * Math.cos(t - 2.45), sy + size * .55 * Math.sin(t - 2.45));
+  ctx.closePath(); ctx.fill();
 }
-function drawTarget(t, color, dashed) {
+function drawTarget(t, color, dashed, now) {
   const [sx, sy] = toScreen(t.x, t.y), r = 0.10 * view.scale;
-  ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.setLineDash(dashed ? [6, 5] : []);
+  if (!dashed) {                               // active goal: soft pulse
+    const p = (now / 1400) % 1;
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.5 * (1 - p); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sy, r * (1 + p * 0.9), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = color; ctx.globalAlpha = 0.14; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dashed ? [5, 5] : []);
   ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill();
-  arrow(t.x, t.y, t.yaw, 0.2, color);
+  const [ex, ey] = toScreen(t.x + 0.17 * Math.cos(t.yaw), t.y + 0.17 * Math.sin(t.yaw));
+  ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+  chevron(t.x + 0.17 * Math.cos(t.yaw), t.y + 0.17 * Math.sin(t.yaw), t.yaw, 9, color);
+  ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, 7); ctx.fill();
 }
-function draw() {
+// The Create3 seen from above: round body, bumper over the front half, two wheels,
+// light ring (colour = state, like the real one) and the lidar in the middle.
+const RING = { driving: '#4f8cff', sending: '#4f8cff', reached: '#34d399', failed: '#f43f5e',
+               stopped: '#fbbf24', stopping: '#fbbf24', idle: '#e6edf5' };
+function drawRobot(p, now) {
+  const [sx, sy] = toScreen(p.x, p.y), [hx, hy] = toScreen(p.x + Math.cos(p.yaw), p.y + Math.sin(p.yaw));
+  const R = cfg.robot_radius * view.scale, phase = st ? st.phase : 'idle', ring = RING[phase] || RING.idle;
+  const light = matchMedia('(prefers-color-scheme: light)').matches;
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(hy - sy, hx - sx));   // +x = forward
+
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = R * .5; ctx.shadowOffsetY = R * .12;
+  const body = ctx.createRadialGradient(-R * .35, -R * .35, R * .1, 0, 0, R);
+  body.addColorStop(0, light ? '#f8fafc' : '#4a5566'); body.addColorStop(1, light ? '#cbd5e1' : '#1c232d');
+  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill(); ctx.restore();
+
+  ctx.fillStyle = light ? '#334155' : '#07090d';                                   // wheels
+  for (const s of [-1, 1]) { roundRect(-R * .3, s * R * .86 - R * .08, R * .6, R * .16, R * .06); ctx.fill(); }
+
+  ctx.lineCap = 'round';                                                            // bumper
+  ctx.strokeStyle = light ? '#94a3b8' : '#aab6c5'; ctx.lineWidth = R * .14;
+  ctx.beginPath(); ctx.arc(0, 0, R * .9, -1.7, 1.7); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = R * .035;
+  ctx.beginPath(); ctx.arc(0, 0, R * .94, -1.5, 1.5); ctx.stroke();
+
+  ctx.save(); ctx.shadowColor = ring; ctx.shadowBlur = R * .45;                    // light ring
+  ctx.strokeStyle = ring; ctx.globalAlpha = .35; ctx.lineWidth = R * .07;
+  ctx.beginPath(); ctx.arc(0, 0, R * .6, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.lineWidth = R * .09; ctx.beginPath();
+  if (['driving', 'sending'].includes(phase)) { const spin = now / 260; ctx.arc(0, 0, R * .6, spin - .9, spin + .9); }
+  else ctx.arc(0, 0, R * .6, 0, 7);            // standing: the whole ring lights up
+  ctx.stroke(); ctx.restore();
+
+  ctx.fillStyle = '#0b0f15';                                                        // lidar
+  ctx.beginPath(); ctx.arc(0, 0, R * .24, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.stroke();
+
+  ctx.fillStyle = ring; ctx.beginPath(); ctx.arc(R * .78, 0, R * .055, 0, 7); ctx.fill();   // front LED
+  ctx.restore();
+}
+// Straight walls: the enclosure rectangle measured from the map (center, size, angle),
+// drawn 6 cm thick just outside the free area.
+function drawWalls() {
+  const e = cfg && cfg.enclosure;
+  if (!e) return;
+  const t = 0.06, a = e.angle_deg * Math.PI / 180;
+  const rect = (hx, hy) => [[hx, hy], [-hx, hy], [-hx, -hy], [hx, -hy]].map(([u, v]) =>
+    toScreen(e.center_x + u * Math.cos(a) - v * Math.sin(a), e.center_y + u * Math.sin(a) + v * Math.cos(a)));
+  const path = pts => pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  // "too close to the wall" band: between the walls and min_wall_clearance inside them
+  const c = cfg.min_wall_clearance, hx0 = e.size_x / 2, hy0 = e.size_y / 2;
+  ctx.fillStyle = css('--nogo-band'); ctx.beginPath(); path(rect(hx0, hy0)); ctx.closePath();
+  path(rect(hx0 - c, hy0 - c)); ctx.closePath(); ctx.fill('evenodd');
+  const pts = rect(hx0 + t / 2, hy0 + t / 2);
+  ctx.save(); ctx.strokeStyle = css('--map-wall'); ctx.lineWidth = t * view.scale; ctx.lineJoin = 'round';
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 12;
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke();
+  ctx.restore();
+}
+function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function draw(now) {
   const r = canvas.getBoundingClientRect();
   ctx.clearRect(0, 0, r.width, r.height);
-  ctx.fillStyle = css('--map-unknown'); ctx.fillRect(0, 0, r.width, r.height);
   if (!map || !mapImage) {
-    ctx.fillStyle = css('--muted'); ctx.font = '600 16px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText('Warte auf die Karte von Nav2 …', r.width / 2, r.height / 2); return;
+    ctx.fillStyle = css('--muted'); ctx.font = '600 15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(online ? 'Waiting for the map from Nav2 …' : 'Connecting to the controller …', r.width / 2, r.height / 2); return;
   }
+  // floor with a soft shadow, then a 10 cm grid on the free area
   const [tlx, tly] = toScreen(map.origin[0], map.origin[1] + map.height * map.resolution);
   ctx.save(); ctx.translate(tlx, tly); ctx.rotate(-view.rot);
   ctx.scale(view.scale * map.resolution, view.scale * map.resolution);
-  ctx.imageSmoothingEnabled = false; ctx.drawImage(mapImage, 0, 0); ctx.restore();
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 24; ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(mapImage, 0, 0); ctx.restore();
+  drawWalls();
+  ctx.save(); ctx.strokeStyle = css('--map-grid'); ctx.lineWidth = 1;
+  // 10 cm grid: along the walls and inside them if the outline is known, else along the map
+  const e = cfg && cfg.enclosure;
+  const gx = e ? e.center_x : map.origin[0] + map.width * map.resolution / 2;
+  const gy = e ? e.center_y : map.origin[1] + map.height * map.resolution / 2;
+  const ga = e ? e.angle_deg * Math.PI / 180 : 0;
+  const hx = e ? e.size_x / 2 : map.width * map.resolution / 2, hy = e ? e.size_y / 2 : map.height * map.resolution / 2;
+  const at = (u, v) => toScreen(gx + u * Math.cos(ga) - v * Math.sin(ga), gy + u * Math.sin(ga) + v * Math.cos(ga));
+  ctx.beginPath();
+  [[hx, hy], [-hx, hy], [-hx, -hy], [hx, -hy]].forEach(([u, v], i) => { const [px, py] = at(u, v); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.clip();
+  for (let d = 0; d <= Math.max(hx, hy); d += 0.1) for (const k of d ? [d, -d] : [0]) {
+    let [a, b] = at(k, -hy), [c, f] = at(k, hy);
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, f); ctx.stroke();
+    [a, b] = at(-hx, k); [c, f] = at(hx, k);
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, f); ctx.stroke();
+  }
+  ctx.restore();
 
+  // marks
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const m of (cfg ? cfg.marks : [])) {
-    const [sx, sy] = toScreen(m.x, m.y);
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = css('--muted'); ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(sx, sy, 12, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = css('--ink'); ctx.font = '700 13px system-ui'; ctx.fillText(m.name, sx, sy + 1);
+    const [sx, sy] = toScreen(m.x, m.y), sel = target && target.label === 'Mark ' + m.name;
+    ctx.fillStyle = sel ? css('--target') : css('--panel-solid'); ctx.strokeStyle = sel ? css('--target') : css('--line-strong');
+    ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sy, 13, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = sel ? '#fff' : css('--muted'); ctx.font = '800 12px system-ui'; ctx.fillText(m.name, sx, sy + 0.5);
   }
   if (st) {
-    if (st.plan.length > 1) {
-      ctx.strokeStyle = css('--plan'); ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
-      st.plan.forEach((p, i) => { const [a, b] = toScreen(p[0], p[1]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); });
-      ctx.stroke();
+    if (st.plan.length > 1 && ['sending', 'driving'].includes(st.phase)) {
+      ctx.save(); ctx.strokeStyle = css('--plan'); ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.shadowColor = css('--plan'); ctx.shadowBlur = 10; ctx.setLineDash([1, 7]); ctx.lineDashOffset = -now / 40;
+      ctx.beginPath(); st.plan.forEach((p, i) => { const [a, b] = toScreen(p[0], p[1]); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); });
+      ctx.stroke(); ctx.restore();
     }
-    ctx.fillStyle = css('--scan');
-    for (const p of st.scan) { const [a, b] = toScreen(p[0], p[1]); ctx.fillRect(a - 1.5, b - 1.5, 3, 3); }
-    if (st.goal) drawTarget(st.goal, css('--target'), false);
+    ctx.save(); ctx.fillStyle = css('--scan'); ctx.shadowColor = css('--scan'); ctx.shadowBlur = 6;
+    for (const p of st.scan) { const [a, b] = toScreen(p[0], p[1]); ctx.beginPath(); ctx.arc(a, b, 1.8, 0, 7); ctx.fill(); }
+    ctx.restore();
+    if (st.goal && ['sending', 'driving', 'stopping'].includes(st.phase)) drawTarget(st.goal, css('--target'), false, now);
   }
-  if (target) drawTarget(target, target.problem ? css('--bad') : css('--target'), true);
-  if (st && st.pose) {
-    const [sx, sy] = toScreen(st.pose.x, st.pose.y), R = cfg.robot_radius * view.scale;
-    ctx.fillStyle = 'rgba(11,99,206,.22)'; ctx.strokeStyle = css('--robot'); ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(sx, sy, R, 0, 7); ctx.fill(); ctx.stroke();
-    arrow(st.pose.x, st.pose.y, st.pose.yaw, cfg.robot_radius * 0.9, css('--robot'));
+  if (target) drawTarget(target, target.problem ? css('--bad') : css('--target'), true, now);
+
+  // robot: trail, body, heading
+  if (shown) {
+    if (trail.length > 1) {
+      ctx.save(); ctx.lineWidth = 3; ctx.lineCap = ctx.lineJoin = 'round';
+      for (let i = 1; i < trail.length; i++) {
+        const [a, b] = toScreen(trail[i - 1][0], trail[i - 1][1]), [c, d] = toScreen(trail[i][0], trail[i][1]);
+        ctx.globalAlpha = i / trail.length * 0.8; ctx.strokeStyle = css('--trail');
+        ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    drawRobot(shown, now);
   }
-  const bar = 0.5 * view.scale, bx = r.width - bar - 16, by = r.height - 16;
-  ctx.fillStyle = css('--ink'); ctx.fillRect(bx, by, bar, 3);
-  ctx.font = '600 12px system-ui'; ctx.textBaseline = 'alphabetic'; ctx.fillText('50 cm', bx + bar / 2, by - 5);
+
+  // scale bar
+  const bar = 0.5 * view.scale, bx = r.width - bar - 22, by = r.height - 26;
+  ctx.fillStyle = css('--panel'); roundRect(bx - 12, by - 22, bar + 24, 34, 10); ctx.fill();
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = css('--ink'); roundRect(bx, by, bar, 3, 2); ctx.fill();
+  ctx.font = '600 11px system-ui'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = css('--muted');
+  ctx.fillText('50 cm', bx + bar / 2, by - 7);
 }
 
 // -- page state -----------------------------------------------------------------------
-function setPill(id, cls, text) { const p = $(id); p.className = 'pill ' + cls; p.textContent = text; }
+function setChip(id, cls, text) { const p = $(id); p.className = 'chip ' + cls; p.querySelector('span').textContent = text; }
+function setBar(id, frac) { $(id).style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
 function updatePanel() {
   const ready = online && st && !st.block;
-  const banner = !online ? 'Keine Verbindung zur Steuerung. Läuft „gehege_gui“ noch? Notaus: Ctrl+C im Terminal von gehege_start.'
+  const banner = !online ? 'No connection to the controller. Is "ros2 run imdl_nav gui" still running? Emergency stop: Ctrl+C in the gehege_start terminal.'
     : st ? [st.block, ...st.warnings].filter(Boolean).join(' ') : '';
   $('banner').textContent = banner; $('banner').classList.toggle('show', !!banner);
   if (st) {
     const h = st.health;
-    setPill('pNav', h.nav, { ok: 'Nav2 aktiv', wait: 'Nav2 startet', off: 'Nav2 aus' }[h.nav]);
-    setPill('pPose', h.pose, { ok: 'Position gut', warn: 'Position unsicher', off: 'Position fehlt' }[h.pose]);
-    setPill('pLidar', h.lidar, h.lidar === 'ok' ? 'Lidar aktiv' : 'Lidar aus');
-    $('pCtl').textContent = 'Regler: ' + h.controller;
-    $('phase').textContent = PHASES[st.phase] || st.phase; $('phase').className = st.phase;
+    setChip('pNav', h.nav, { ok: 'Nav2 active', wait: 'Nav2 starting', off: 'Nav2 off' }[h.nav]);
+    setChip('pPose', h.pose, { ok: 'Pose good', warn: 'Pose uncertain', off: 'Pose missing' }[h.pose]);
+    setChip('pLidar', h.lidar, h.lidar === 'ok' ? 'Lidar active' : 'Lidar off');
+    $('pCtl').querySelector('b').textContent = h.controller;
+    $('phase').textContent = PHASES[st.phase] || st.phase;
+    $('phaseBox').dataset.p = st.phase;
+    $('phaseBox').querySelector('.ring svg').innerHTML = ICONS[st.phase] || ICONS.idle;
     $('message').textContent = postError || st.message;
+    const active = ['sending', 'driving'].includes(st.phase);
+    if (active && st.remaining !== null && (startRemaining === null || st.remaining > startRemaining)) startRemaining = st.remaining;
+    if (!active) startRemaining = null;
     $('remaining').textContent = st.remaining === null ? '–' : num(st.remaining) + ' m';
-    $('speed').textContent = num(Math.abs(st.velocity.v)) + ' m/s';
+    setBar('remainBar', startRemaining ? 1 - st.remaining / startRemaining : st.phase === 'reached' ? 1 : 0);
+    $('speed').textContent = num(Math.abs(st.velocity.v));
+    $('turn').textContent = num(Math.abs(st.velocity.w), 1);
+    setBar('speedBar', Math.abs(st.velocity.v) / V_FULL); setBar('turnBar', Math.abs(st.velocity.w) / W_FULL);
   }
   if (target) target.problem = cellProblem(target.x, target.y);
   const text = $('targetText');
-  if (!target) { text.textContent = 'Klicke auf die Karte. Ziehen legt die Blickrichtung fest.'; text.className = ''; }
+  if (!target) { text.textContent = 'Pick a floor mark or click on the map.'; text.className = ''; }
   else if (target.problem) { text.textContent = target.problem; text.className = 'bad'; }
-  else { text.className = ''; text.textContent = `${target.label}: x ${num(target.x)} m, y ${num(target.y)} m, Blickrichtung ${deg(target.yaw)}°`; }
+  else { text.className = ''; text.innerHTML = `<b>${target.label}</b> · x ${num(target.x)} m · y ${num(target.y)} m · ${deg(target.yaw)}°`; }
   $('go').disabled = !(ready && target && !target.problem);
-  $('go').textContent = st && ['driving', 'sending'].includes(st.phase) && target ? 'Neues Ziel anfahren' : 'Losfahren';
+  $('go').textContent = st && ['driving', 'sending'].includes(st.phase) && target ? 'Drive to new goal' : 'Drive';
   $('clear').disabled = !target;
-  document.querySelectorAll('.marks button').forEach(b => b.classList.toggle('selected', !!target && target.label === 'Marke ' + b.textContent));
+  document.querySelectorAll('.mark').forEach(b => b.classList.toggle('selected', !!target && target.label === 'Mark ' + b.dataset.n));
 }
-function setTarget(t) { target = t; postError = ''; updatePanel(); draw(); }
+function setTarget(t) { target = t; postError = ''; updatePanel(); }
 function buildMarks() {
   const box = $('marks');
-  LAYOUT.forEach(name => {
-    const m = name && cfg.marks.find(k => k.name === name);
-    if (!m) { box.appendChild(document.createElement('span')); return; }
-    const b = document.createElement('button'); b.textContent = name; b.title = 'Marke ' + name + ' als Ziel wählen';
-    b.onclick = () => setTarget({ x: m.goal.x, y: m.goal.y, yaw: m.goal.yaw, label: 'Marke ' + name });
+  for (const m of cfg.marks) {
+    const b = document.createElement('button'); b.className = 'mark'; b.dataset.n = m.name; b.textContent = m.name;
+    b.title = 'Choose mark ' + m.name + ' as the goal';
+    b.onclick = () => setTarget({ x: m.goal.x, y: m.goal.y, yaw: m.goal.yaw, label: 'Mark ' + m.name });
     box.appendChild(b);
-  });
+  }
   if (!cfg.marks.length) box.style.display = 'none';
 }
 
@@ -297,21 +535,21 @@ canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId); dragging = true;
   const [x, y] = toWorld(...pointerPos(e));
   const yaw = st && st.pose ? Math.atan2(y - st.pose.y, x - st.pose.x) : 0;
-  setTarget({ x, y, yaw, label: 'Punkt' });
+  setTarget({ x, y, yaw, label: 'Point' });
 });
 canvas.addEventListener('pointermove', e => {
   if (!dragging || !target) return;
   const [sx, sy] = pointerPos(e), [tx, ty] = toScreen(target.x, target.y);
   if (Math.hypot(sx - tx, sy - ty) < 10) return;
   const [x, y] = toWorld(sx, sy);
-  target.yaw = Math.atan2(y - target.y, x - target.x); updatePanel(); draw();
+  target.yaw = Math.atan2(y - target.y, x - target.x); updatePanel();
 });
 const endDrag = () => { dragging = false; };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 
 async function post(path, body) {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  if (!res.ok) throw new Error((await res.json()).error || 'Fehler');
+  if (!res.ok) throw new Error((await res.json()).error || 'Error');
 }
 $('go').onclick = async () => {
   if (!target || target.problem) return;
@@ -321,23 +559,39 @@ $('go').onclick = async () => {
 $('clear').onclick = () => setTarget(null);
 async function stopRobot() {
   postError = '';
-  try { await post('/api/stop'); } catch (err) { postError = 'STOPP nicht angekommen! Ctrl+C im Terminal von gehege_start.'; updatePanel(); }
+  try { await post('/api/stop'); } catch (err) { postError = 'STOP did not arrive! Press Ctrl+C in the gehege_start terminal.'; updatePanel(); }
 }
 $('stop').onclick = stopRobot;
 window.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) stopRobot(); } });
-window.addEventListener('resize', () => { fitView(); draw(); });
+window.addEventListener('resize', fitView);
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', renderMap);
 
-// -- polling --------------------------------------------------------------------------
+// -- animation and polling ------------------------------------------------------------
+function frame(now) {
+  if (st && st.pose) {
+    if (!shown) shown = { ...st.pose };
+    const k = 0.25, dyaw = Math.atan2(Math.sin(st.pose.yaw - shown.yaw), Math.cos(st.pose.yaw - shown.yaw));
+    shown.x += (st.pose.x - shown.x) * k; shown.y += (st.pose.y - shown.y) * k; shown.yaw += dyaw * k;
+  } else shown = null;
+  draw(now);
+  requestAnimationFrame(frame);
+}
 async function poll() {
   try {
     const res = await fetch('/api/state', { signal: AbortSignal.timeout(1500) });
     st = await res.json(); online = !!st.health;
     if (online && st.map_version !== mapVersion && st.map_version > 0) await loadMap(st.map_version);
+    if (st.pose) {
+      const last = trail[trail.length - 1];
+      if (!last || Math.hypot(st.pose.x - last[0], st.pose.y - last[1]) > 0.01) trail.push([st.pose.x, st.pose.y]);
+      if (trail.length > 150) trail.shift();
+    }
   } catch (err) { online = false; }
-  updatePanel(); draw();
+  updatePanel();
   setTimeout(poll, 200);
 }
 (async function start() {
+  requestAnimationFrame(frame);
   for (;;) {
     try { cfg = await (await fetch('/api/config')).json(); break; }
     catch (err) { await new Promise(r => setTimeout(r, 1000)); }

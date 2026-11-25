@@ -5,8 +5,9 @@ NOT in the map (boxes, bottles, chair legs). The policy only sees what
 core.build_obs() builds – exactly like on the robot.
 
 Safety rule (core.apply_safety, also active on the robot): if a lidar reading in
-front (+-45 degrees) is closer than core.SAFE_DIST (0.34 m from the robot
-center), the robot cannot drive forward. It has to turn away to get on.
+front (+-45 degrees) is closer than core.SAFE_DIST (0.28 m from the robot
+center), the robot cannot drive forward. It has to turn away to get on. As on the
+robot, it does not stop at once: the velocity smoother brakes at core.DEC_V.
 """
 
 import math
@@ -27,23 +28,23 @@ DEFAULTS = {
     'goal_tolerance': 0.10,      # m, same as Nav2 xy_goal_tolerance
     'goal_min_dist': 0.4,
     'goal_max_dist': 2.5,
-    'start_clearance': 0.23,     # m free around start / goal on top of robot_radius
-                                 # (0.175 + 0.23 > SAFE_DIST: nothing is "too close" at the start)
+    'start_clearance': 0.10,     # m free around start / goal on top of robot_radius
+                                 # (0.275 m, like our floor marks: 0.27 m from the walls)
     'n_obstacles': [0, 4],       # random discs per episode (min, max): exactly that many are placed ...
     'obstacle_density': None,    # ... or [min, max] discs per m^2 of free floor (for map lists)
     'obstacle_radius': [0.08, 0.25],   # [lo, hi] or a mix [[lo, hi, weight], ...]
     'obstacle_on_path': 0.0,     # chance that the FIRST obstacle is put between start and goal
     'obstacle_keep_away': 0.12,  # m min gap between a random obstacle and the robot at start / goal
     'require_reachable': True,   # draw again if obstacles cut the goal off from the start
-    'reach_clearance': 0.28,     # m the robot center needs to squeeze through with the safety rule
+    'reach_clearance': 0.20,     # m the robot center needs to squeeze through (radius + 2.5 cm)
     'safety_rule': True,         # core.apply_safety active (as on the robot)
     'rays_per_bin': 3,
     'scan_noise_std': 0.01,      # m
     'scan_dropout': 0.02,        # share of readings that come back as "no echo"
     'reward': {'progress': 10.0,     # per meter closer to the goal
                'goal': 10.0,
-               'collision': -10.0,
-               'step': -0.01,        # time costs
+               'collision': -15.0,   # more than 40 s of time costs: crashing never pays
+               'step': -0.02,        # time costs: fast drives get more reward
                'blocked': -0.05,     # per step with something closer than SAFE_DIST in front
                'turn': -0.01},       # per step at full turn rate
 }
@@ -213,10 +214,13 @@ class NavEnv(gym.Env):
     def step(self, action):
         cfg, rw, dt = self.cfg, self.cfg['reward'], self.cfg['dt']
         v_cmd, w_cmd = core.action_to_cmd(action)
+        v_prev = self.v
         self.v, self.w = core.limit_accel(v_cmd, w_cmd, self.v, self.w, dt)
         self.blocked = False
         if cfg['safety_rule']:             # uses the scan the policy just saw, like the ROS node
-            self.v, self.blocked = core.apply_safety(self.v, self.bins)
+            v_safe, self.blocked = core.apply_safety(self.v, self.bins)
+            if self.blocked:               # the rule sends 0, the velocity smoother brakes to it
+                self.v = max(v_safe, v_prev - core.DEC_V * dt)
         self.blocked_steps += self.blocked
         # unicycle model, 4 sub-steps for accuracy
         for _ in range(4):

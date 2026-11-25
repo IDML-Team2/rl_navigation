@@ -5,6 +5,7 @@ import csv
 import math
 import os
 import textwrap
+import time
 
 import matplotlib
 matplotlib.use('Agg')
@@ -16,7 +17,17 @@ from PIL import Image as PILImage  # noqa: E402
 import watch  # noqa: E402
 from rl_nav_sim import core  # noqa: E402
 from rl_nav_sim.env import NavEnv  # noqa: E402
-from rl_nav_sim.util import env_config  # noqa: E402
+from rl_nav_sim.util import env_config, evaluate, heading_policy, map_paths, run_episode  # noqa: E402
+
+D = f'{core.SAFE_DIST:.2f}'.replace('.', ',')        # the rule distance as German text, e.g. 0,20
+
+
+def de(x, digits=1):
+    return f'{x:.{digits}f}'.replace('.', ',')
+
+
+def pct(x):
+    return de(100 * x) + ' %'
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -53,7 +64,7 @@ def fig_flow():
     arrow((38, 43), (26, 43), 'Aktion (v, ω)', dy=-1.5)
     arrow((60, 45.5), (72, 45.5), 'gelerntes Netz')
 
-    box(4, 25, 56, 8, 'core.py: Beobachtung · Aktion · 0,34-m-Regel · NumpyPolicy\n'
+    box(4, 25, 56, 8, f'core.py: Beobachtung · Aktion · {D}-m-Regel · NumpyPolicy\n'
         'eine Datei, die Simulator UND Roboter importieren', fc='#FBE3CF', ec=ORANGE)
     arrow((14, 40), (16, 33.6), None, ls='--', color=ORANGE)
     arrow((50, 15.4), (46, 24.6), None, ls='--', color=ORANGE)
@@ -79,9 +90,12 @@ def fig_flow():
 
 
 def fig_map():
-    img = plt.imread(os.path.join(HERE, 'maps', 'my_map.pgm'))
+    import yaml
+    with open(os.path.join(HERE, 'maps', 'gehege.yaml')) as f:
+        info = yaml.safe_load(f)
+    img = plt.imread(os.path.join(HERE, 'maps', info['image']))
     h, w = img.shape[:2]
-    res, ox, oy = 0.03, -0.98, -1.04
+    res, (ox, oy) = info['resolution'], info['origin'][:2]
     fig, ax = plt.subplots(figsize=(4.6, 4.6))
     ax.imshow(img, cmap='gray', extent=[ox, ox + w * res, oy, oy + h * res])
     ax.plot(0, 0, '+', color='#d93636', ms=14, mew=2)
@@ -126,7 +140,7 @@ def fig_sim(cfg, trained, untrained):
     labels = [
         ('Ziel', e.goal),
         ('Hindernis (nicht in der Karte)', obst[:2]),
-        ('0,34-m-Zone, ±45° nach vorne\ngrün = frei', (e.x + 0.26 * math.cos(e.yaw), e.y + 0.26 * math.sin(e.yaw))),
+        (f'{D}-m-Zone, ±45° nach vorne\ngrün = frei', (e.x + 0.75 * core.SAFE_DIST * math.cos(e.yaw), e.y + 0.75 * core.SAFE_DIST * math.sin(e.yaw))),
         ('Create3, Ø 35 cm\nweißer Strich = Fahrtrichtung', (e.x, e.y)),
         ('gefahrene Bahn', tuple(np.array(e.path)[len(e.path) // 3])),
         ('Lidar-Sektor (einer von 24)', (e.x + 0.6 * d * math.cos(a), e.y + 0.6 * d * math.sin(a))),
@@ -162,7 +176,7 @@ def fig_sim(cfg, trained, untrained):
         if not scene2.done and core.front_min(scene2.env.bins) < core.SAFE_DIST:
             break
     axes[1].set_title('Zu nah: der Keil ist rot, v wird auf 0 gesetzt', fontsize=10, color='#C22B2B')
-    scene2.hud.set_text(f'vorne {core.front_min(scene2.env.bins):.2f} m < 0,34 m  →  v = 0, nur drehen')
+    scene2.hud.set_text(f'vorne {core.front_min(scene2.env.bins):.2f} m < {core.SAFE_DIST:.2f} m  →  bremst auf v = 0, nur drehen')
     fig.subplots_adjust(left=0.02, right=0.98, top=0.92, bottom=0.08, wspace=0.06)
     fig.savefig(os.path.join(FIG, 'rule.png'), dpi=170, facecolor='white')
     plt.close(fig)
@@ -206,7 +220,7 @@ def excerpt(rel_path, name=None, start=None, end=None):
 
 
 # --------------------------------------------------------------------- pdf
-def build_pdf(rows):
+def build_pdf(rows, stats, simcfg, traincfg):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -242,6 +256,9 @@ def build_pdf(rows):
     cell_h = ParagraphStyle('cellh', parent=cell_b, textColor=colors.white)
     width = A4[0] - 36 * mm
     story = []
+    pol, base, untrained = stats['policy'], stats['heading'], stats['untrained']
+    steps, minutes = rows[-1]['steps'], rows[-1]['minutes']
+    radius = simcfg['robot_radius']
 
     def P(text, style=body):
         story.append(Paragraph(text, style))
@@ -297,7 +314,7 @@ def build_pdf(rows):
       'Simulator und den wichtigsten Code-Stellen aus dem Repository.',
       ParagraphStyle('sub', parent=body, fontSize=12, leading=17, textColor=soft))
     story.append(Spacer(1, 6))
-    P(f'Stand 13.11.2026 · Repository {mono("rl_navigation")}, Branch {mono("rl-controller")} · '
+    P(f'Stand {time.strftime("%d.%m.%Y")} · Repository {mono("rl_navigation")}, Branch {mono(branch())} · '
       'Alle Code-Ausschnitte sind unverändert aus den Dateien übernommen, mit Zeilennummern.', small)
     story.append(Spacer(1, 14))
     image('sim.png', 1.0, 'Abbildung 1: Der Simulator. Die trainierte Policy fährt um ein Hindernis herum zum Ziel.')
@@ -306,10 +323,12 @@ def build_pdf(rows):
     bullets([
         'Eine <b>Policy</b> (kleines neuronales Netz) bekommt 29 Zahlen aus Lidar, Ziel und eigener '
         'Bewegung und gibt zwei Zahlen aus: Geschwindigkeit v und Drehrate ω.',
-        'Eine feste <b>Sicherheitsregel</b> gilt immer: Misst der Lidar vorne (±45°) weniger als 0,34 m, '
-        'wird v auf 0 gesetzt. Der Roboter kann dann nur noch drehen.',
-        'Gelernt wird mit <b>PPO</b> in einem eigenen 2D-Simulator: 3 Mio. Schritte in 53 Minuten.',
-        'Ergebnis im Simulator (500 Testfahrten, 2 Hindernisse): <b>97 % Ziele</b>, einfache Baseline 42 %.',
+        f'Eine feste <b>Sicherheitsregel</b> gilt immer: Misst der Lidar vorne (±45°) weniger als {D} m, '
+        'bremst der Roboter auf v = 0. Er kann dann nur noch drehen.',
+        f'Gelernt wird mit <b>PPO</b> in einem eigenen 2D-Simulator: {de(steps / 1e6)} Mio. Schritte in '
+        f'{minutes:.0f} Minuten.',
+        f'Ergebnis im Simulator (500 Testfahrten, 2 Hindernisse): <b>{pct(pol["goal"])} Ziele</b>, '
+        f'{pct(pol["collision"])} Kollisionen. Einfache Baseline: {pct(base["goal"])} Ziele.',
         f'Dieselbe Datei {mono("core.py")} rechnet Beobachtung, Aktion und Regel im Simulator und am Roboter. '
         'So können die beiden nicht auseinanderlaufen.',
         'Am echten Roboter ist die Policy noch nicht getestet.',
@@ -324,7 +343,7 @@ def build_pdf(rows):
         ['Datei', 'Aufgabe'],
         ['imdl_nav_ws/src/imdl_rl_nav/ imdl_rl_nav/core.py',
          'Die gemeinsame Sprache: Was die Policy sieht (Beobachtung), was ihre Ausgabe bedeutet (Aktion), '
-         'die 0,34-m-Regel und die Klasse, die das Netz mit numpy ausrechnet.'],
+         f'die {D}-m-Regel und die Klasse, die das Netz mit numpy ausrechnet.'],
         ['…/imdl_rl_nav/rl_controller.py',
          'ROS-Node am Roboter: liest /scan, den Nav2-Pfad und die Pose, fragt die Policy und sendet Fahrbefehle.'],
         ['…/imdl_rl_nav/policies/policy.npz', 'Die trainierten Gewichte, die der Node lädt.'],
@@ -370,31 +389,43 @@ def build_pdf(rows):
         ['0–23', 'Lidar: nächster Messwert je 15°-Sektor', 'geteilt durch 2,0 m, also 0…1'],
         ['24', 'Entfernung zum Ziel', 'geteilt durch 2,0 m, höchstens 1'],
         ['25, 26', 'Winkel zum Ziel als Sinus und Kosinus', '−1…1'],
-        ['27', 'aktuelle Geschwindigkeit v', 'geteilt durch 0,18 m/s'],
-        ['28', 'aktuelle Drehrate ω', 'geteilt durch 0,9 rad/s'],
+        ['27', 'aktuelle Geschwindigkeit v', f'geteilt durch {de(core.V_MAX, 2)} m/s'],
+        ['28', 'aktuelle Drehrate ω', f'geteilt durch {de(core.W_MAX)} rad/s'],
     ], [0.14, 0.5, 0.36])
     P('Der Winkel wird als Sinus und Kosinus übergeben, weil ein Winkel bei ±180° springt. Sinus und '
       'Kosinus springen nicht.', small)
 
     P('2.3 Die Aktion: 2 Zahlen', h2)
-    P('Das Netz gibt zwei Werte zwischen −1 und 1 aus. Der erste wird auf 0 bis 0,18 m/s umgerechnet '
-      '(rückwärts gibt es nicht), der zweite auf ±0,9 rad/s. Danach wird die Beschleunigung begrenzt, '
+    P(f'Das Netz gibt zwei Werte zwischen −1 und 1 aus. Der erste wird auf 0 bis {de(core.V_MAX, 2)} m/s '
+      f'umgerechnet (rückwärts gibt es nicht), der zweite auf ±{de(core.W_MAX)} rad/s. Danach wird die '
+      'Beschleunigung begrenzt, '
       'genau wie es der velocity_smoother von Nav2 tut.')
     code('imdl_nav_ws/src/imdl_rl_nav/imdl_rl_nav/core.py', 'action_to_cmd')
     code('imdl_nav_ws/src/imdl_rl_nav/imdl_rl_nav/core.py', 'limit_accel')
 
-    P('2.4 Die 0,34-m-Regel', h2)
+    P(f'2.4 Die {D}-m-Regel', h2)
     P('Die Regel ist bewusst kein Teil des Netzes, sondern fester Code hinter dem Netz. Sie schaut auf '
-      'die sechs vorderen Sektoren (±45°). Ist dort ein Messwert kleiner als 0,34 m, wird die '
-      'Vorwärtsgeschwindigkeit auf 0 gesetzt. Drehen bleibt erlaubt.')
+      f'die sechs vorderen Sektoren (±45°). Ist dort ein Messwert kleiner als {D} m, wird die '
+      'Vorwärtsgeschwindigkeit auf 0 gesetzt. Drehen bleibt erlaubt. Am Roboter bremst der '
+      f'velocity_smoother danach mit {de(core.DEC_V, 2)} m/s² auf 0 herunter; der Simulator macht das genauso.')
     code('imdl_nav_ws/src/imdl_rl_nav/imdl_rl_nav/core.py', 'front_min')
     code('imdl_nav_ws/src/imdl_rl_nav/imdl_rl_nav/core.py', 'apply_safety')
     image('rule.png', 1.0, 'Abbildung 3: Links freie Fahrt. Rechts steht die untrainierte Policy vor einem Hindernis: '
           'Der Keil ist rot, vorwärts geht nichts mehr.')
-    P('Warum 0,34 m: Der Lidar sitzt in der Mitte, der Roboter hat 17,5 cm Radius. Es bleiben also '
-      'etwa 16 cm zwischen Stoßstange und Hindernis. Weil der Keil 45° nach jeder Seite reicht, deckt er '
-      'seitlich 0,34 · sin 45° = 24 cm ab, mehr als der Roboterradius. Geradeaus kann der Roboter '
-      'deshalb nirgends anstoßen. In engen Kurven kann er ein Hindernis seitlich noch streifen.')
+    gap = core.SAFE_DIST - radius
+    brake = core.V_MAX ** 2 / (2 * core.DEC_V)
+    side = core.SAFE_DIST * math.sin(math.radians(45))
+    text = (f'Was {D} m bedeuten: Der Lidar sitzt in der Mitte, der Roboter hat {de(100 * radius)} cm Radius. '
+            f'Es bleiben also {de(100 * gap)} cm zwischen Stoßstange und Hindernis. Aus voller Fahrt '
+            f'({de(core.V_MAX, 2)} m/s) braucht der Roboter {de(100 * brake)} cm zum Anhalten, dazu kommt bis zu eine '
+            'Lidar-Umdrehung (0,1 s) Verzögerung. ')
+    if brake > gap:
+        text += ('Die Regel allein verhindert also keine Berührung: Die Policy muss vor Hindernissen '
+                 'rechtzeitig langsamer werden, und genau das bildet der Simulator ab. ')
+    text += f'Seitlich deckt der Keil {D} · sin 45° = {de(100 * side)} cm ab'
+    text += (', weniger als der Roboterradius. In Kurven kann der Roboter ein Hindernis deshalb '
+             'auch seitlich streifen.' if side < radius else '.')
+    P(text)
     story.append(PageBreak())
 
     # ---- 3 simulator
@@ -408,7 +439,8 @@ def build_pdf(rows):
     code('training/rl_nav_sim/env.py', 'NavEnv.reset')
     P(f'{mono("_try_layout")} würfelt Start, Ziel und Hindernisse und prüft, ob das Ergebnis brauchbar ist:')
     bullets([
-        'Start und Ziel liegen mindestens 0,405 m von jeder Wand entfernt (Roboterradius + 0,23 m).',
+        f'Start und Ziel liegen mindestens {de(radius + simcfg["start_clearance"], 3)} m von jeder Wand entfernt '
+        f'(Roboterradius + {de(simcfg["start_clearance"], 2)} m). Eure Bodenmarkierungen liegen 0,27 m davor.',
         'Vor dem Aufstellen der Hindernisse ist die gerade Linie vom Start zum Ziel frei.',
         'Es werden immer genau 2 Hindernisse gesetzt, Radius 8 bis 12,5 cm. Sie überlappen sich nicht '
         'und stehen nicht auf Start oder Ziel.',
@@ -416,7 +448,7 @@ def build_pdf(rows):
         'Zum Schluss wird geprüft, ob es noch einen Weg gibt, der breit genug ist. Wenn nicht, wird neu gewürfelt.',
     ])
     P('Die Karte ist zufällig das erzeugte 1,6-m-Gehege (doppelt so oft) oder die echte SLAM-Karte.')
-    image('map.png', 0.5, 'Abbildung 4: Die echte Karte my_map aus dem SLAM-Lauf. Weiß = frei, schwarz = Wand, '
+    image('map.png', 0.5, 'Abbildung 4: Die echte Karte gehege aus dem SLAM-Lauf. Weiß = frei, schwarz = Wand, '
           'grau = unbekannt. Sie liegt als Kopie in training/maps/.')
 
     P('3.2 Der simulierte Lidar', h2)
@@ -427,31 +459,38 @@ def build_pdf(rows):
 
     P('3.3 Ein Zeitschritt', h2)
     P('Hier läuft alles zusammen. Die Reihenfolge ist dieselbe wie später im ROS-Node: Aktion '
-      'umrechnen, Beschleunigung begrenzen, Sicherheitsregel anwenden, bewegen, Belohnung berechnen.')
+      'umrechnen, Beschleunigung begrenzen, Sicherheitsregel anwenden, bewegen, Belohnung berechnen. '
+      f'Greift die Regel, bremst der Roboter wie der echte mit {de(core.DEC_V, 2)} m/s², statt sofort zu stehen.')
     code('training/rl_nav_sim/env.py', 'NavEnv.step')
 
     P('3.4 Die Belohnung', h2)
     P('Die Policy weiß nicht, was „gut“ ist. Sie bekommt nach jedem Schritt eine Zahl und versucht, '
       'die Summe über die ganze Fahrt groß zu machen. Die Zahlen legen wir fest:')
     code('training/rl_nav_sim/env.py', start="'reward': {'progress': 10.0,", end="'turn': -0.01}")
+    rw = simcfg['reward']
     table([
         ['Ereignis', 'Belohnung', 'Was daraus folgt'],
         ['1 m näher ans Ziel', '+10', 'Richtung Ziel fahren'],
         ['Ziel erreicht (näher als 10 cm)', '+10', 'wirklich ankommen'],
-        ['Kollision', '−10, Fahrt endet', 'nichts berühren'],
-        ['Schritt mit Hindernis vorne näher als 0,34 m', '−0,05', 'früh ausweichen, nicht davor stehen'],
-        ['jeder Zeitschritt', '−0,01', 'zügig fahren'],
+        ['Kollision', de(rw['collision'], 0).replace('-', '−') + ', Fahrt endet', 'nichts berühren'],
+        [f'Schritt mit Hindernis vorne näher als {D} m', '−0,05', 'früh ausweichen, nicht davor stehen'],
+        ['jeder Zeitschritt', de(rw['step'], 2).replace('-', '−'), 'schnell fahren'],
         ['volle Drehrate', '−0,01', 'ruhig fahren'],
     ], [0.46, 0.2, 0.34])
-    P('Eine Fahrt endet bei Ziel, Kollision oder nach 400 Schritten (40 Sekunden).', small)
+    P('Eine Fahrt endet bei Ziel, Kollision oder nach 400 Schritten (40 Sekunden). Die Zeitkosten '
+      f'einer ganzen Fahrt ({de(400 * rw["step"], 0).replace("-", "−")}) sind kleiner als die Strafe für eine '
+      'Kollision: Absichtlich anzustoßen lohnt sich also nie, schnell anzukommen schon.', small)
     story.append(PageBreak())
 
     # ---- 4 training
     P('4 · Das Training: train.py', h1)
-    P('PPO (Proximal Policy Optimization) lernt in einer Schleife. 14 Simulatoren fahren gleichzeitig '
-      'mit der aktuellen Policy und sammeln je 1024 Schritte. Aus diesen 14.336 Schritten berechnet '
-      'PPO, welche Aktionen besser liefen als erwartet, und verschiebt die Gewichte des Netzes ein '
-      'kleines Stück in diese Richtung. Das wiederholt sich etwa 210-mal, bis 3 Mio. Schritte erreicht sind.')
+    n_envs, n_steps = traincfg['n_envs'], traincfg['ppo']['n_steps']
+    batch = n_envs * n_steps
+    P(f'PPO (Proximal Policy Optimization) lernt in einer Schleife. {n_envs} Simulatoren fahren gleichzeitig '
+      f'mit der aktuellen Policy und sammeln je {n_steps} Schritte. Aus diesen {batch:,} Schritten '.replace(',', '.')
+      + 'berechnet PPO, welche Aktionen besser liefen als erwartet, und verschiebt die Gewichte des Netzes '
+      f'ein kleines Stück in diese Richtung. Das wiederholt sich etwa {steps / batch:.0f}-mal, bis '
+      f'{de(steps / 1e6)} Mio. Schritte erreicht sind.')
     P('4.1 Die Einstellungen', h2)
     with open(os.path.join(HERE, 'configs', 'gehege.yaml')) as f:
         raw_code('training/configs/gehege.yaml · ganze Datei', f.read().rstrip())
@@ -500,32 +539,81 @@ def build_pdf(rows):
     P('6 · Ergebnisse im Simulator', h1)
     image('curve.png', 0.95, 'Abbildung 5: Lernkurve von Seed 0. Jeder Punkt sind 100 feste Testfahrten.')
     first, last = rows[0], rows[-1]
-    P(f'Vor dem Training erreicht die Policy {100 * first["goal"]:.0f} % der Ziele und bleibt sonst hängen. '
-      'Nach 200.000 Schritten (etwa 4 Minuten) sind es 90 %, ab 1,3 Mio. Schritten 97 bis 100 %. '
-      f'Am Ende des Laufs: {100 * last["goal"]:.0f} %.')
+    reach90 = next((r for r in rows if r['goal'] >= 0.9), None)
+    stable = next((rows[i] for i in range(len(rows)) if all(r['goal'] >= 0.95 for r in rows[i:])), None)
+    text = (f'Vor dem Training erreicht die Policy {100 * first["goal"]:.0f} % der Ziele. ')
+    if reach90:
+        text += (f'Nach {reach90["steps"]:,.0f} Schritten (etwa {reach90["minutes"]:.0f} Minuten) sind es '
+                 f'{100 * reach90["goal"]:.0f} %. ').replace(',', '.')
+    if stable:
+        text += f'Ab {de(stable["steps"] / 1e6)} Mio. Schritten bleibt sie bei mindestens 95 %. '
+    text += f'Am Ende des Laufs: {100 * last["goal"]:.0f} % Ziele, {100 * last["collision"]:.0f} % Kollisionen.'
+    P(text)
     P('Abschließende Auswertung auf 500 Testfahrten mit je 2 Hindernissen:')
+
+    def row(name, r):
+        return [name, pct(r['goal']), pct(r['timeout']), pct(r['collision']), de(r['blocked']) + ' s']
     table([
         ['Wer fährt', 'Ziel erreicht', 'hängen geblieben', 'Kollision', 'blockiert pro Fahrt'],
-        ['Untrainierte Policy (100 Fahrten)', '1 %', '99 %', '0 %', '–'],
-        ['Baseline: zum Ziel drehen, fahren', '42,4 %', '57,6 %', '0 %', '10,8 s'],
-        ['Trainierte Policy', '97,0 %', '1,6 %', '1,4 %', '0,9 s'],
+        row('Untrainierte Policy (100 Fahrten)', untrained),
+        row('Baseline: zum Ziel drehen, fahren', base),
+        row('Trainierte Policy', pol),
     ], [0.36, 0.16, 0.18, 0.13, 0.17], highlight=3)
     table([
         ['Nur diese Karte (je 300 Fahrten)', 'Ziel erreicht', 'hängen geblieben', 'Kollision'],
-        ['Erzeugtes 1,6-m-Gehege', '99,3 %', '0,7 %', '0 %'],
-        ['Echte SLAM-Karte my_map', '97,0 %', '0,7 %', '2,3 %'],
+        ['Erzeugtes 1,6-m-Gehege'] + [pct(stats['gehege'][k]) for k in ('goal', 'timeout', 'collision')],
+        ['Echte SLAM-Karte gehege'] + [pct(stats['mymap'][k]) for k in ('goal', 'timeout', 'collision')],
     ], [0.43, 0.19, 0.21, 0.17])
-    image(os.path.join(HERE, 'gehege_trained.png'), 0.78,
-          'Abbildung 6: Die ersten 20 Testfahrten der trainierten Policy. Blauer Punkt = Start, grüner Stern = Ziel, '
-          'Titel „goal“ = Ziel erreicht. Die Bahnen laufen in Bögen um die Hindernisse.')
-    image(os.path.join(HERE, 'gehege_heading.png'), 0.78,
-          'Abbildung 7: Dieselben 20 Fahrten mit der einfachen Baseline. Titel „timeout“ = hängen geblieben. '
-          'Steht ein Hindernis im Weg, bleibt die Baseline stehen, oft schon am Start.')
+    P('Vergleich der Trainingsläufe', h2)
+    P('Drei Läufe mit je 3 Mio. Schritten und immer 2 Hindernissen. Jeder Lauf wurde mit seinen eigenen '
+      'Einstellungen ausgewertet (500 Testfahrten), denn eine Policy passt nur zu der Regel und den '
+      'Grenzen, mit denen sie trainiert wurde.')
+
+    def run_time(name):
+        r = watch.read_progress(os.path.join(HERE, 'runs', name))
+        return de(r[-1]['time']) + ' s' if r else '–'
+    runs = [
+        # historical results of earlier runs (12.11. and 25.11.2026), measured with eval on 500 drives
+        dict(name='Lauf 1', rule='0,34 m', v='0,18', w='0,9', dec='0,45', reward='−0,01 / −10',
+             map='my_map (alt)', minutes='53', goal='97,0 %', timeout='1,6 %', coll='1,4 %',
+             real='97,0 % / 2,3 %', base='42,4 %', time=run_time('gehege034_ppo_seed0')),
+        dict(name='Lauf 2', rule='0,20 m', v='0,18', w='0,9', dec='0,45', reward='−0,02 / −15',
+             map='my_map (alt)', minutes='39', goal='87,2 %', timeout='5,2 %', coll='7,6 %',
+             real='79,7 % / 16,7 %', base='37,4 %', time=run_time('gehege020_ppo_seed0')),
+        dict(name='Lauf 3 (aktuell)', rule=f'{D} m', v=de(core.V_MAX, 2), w=de(core.W_MAX),
+             dec=de(core.DEC_V, 2), reward=f'{de(rw["step"], 2)} / {de(rw["collision"], 0)}'.replace('-', '−'),
+             map='gehege (neu)', minutes=f'{minutes:.0f}', goal=pct(pol['goal']), timeout=pct(pol['timeout']),
+             coll=pct(pol['collision']),
+             real=f'{pct(stats["mymap"]["goal"])} / {pct(stats["mymap"]["collision"])}',
+             base=pct(base['goal']), time=run_time('gehege_ppo_seed0')),
+    ]
+    rows_ = [['', *[r['name'] for r in runs]]]
+    for label, key in (('Sicherheitsregel', 'rule'), ('Höchstgeschwindigkeit (m/s)', 'v'),
+                       ('Drehrate (rad/s)', 'w'), ('Bremsen (m/s²)', 'dec'),
+                       ('Belohnung: Zeitschritt / Kollision', 'reward'), ('Echte Karte im Training', 'map'),
+                       ('Trainingszeit (min)', 'minutes'), ('Ziel erreicht', 'goal'),
+                       ('hängen geblieben', 'timeout'), ('Kollision', 'coll'),
+                       ('Nur echte Karte: Ziel / Kollision', 'real'), ('Baseline: Ziel erreicht', 'base'),
+                       ('Fahrzeit bis zum Ziel', 'time')):
+        rows_.append([label, *[r[key] for r in runs]])
+    table(rows_, [0.31, 0.21, 0.21, 0.27])
+    P('Lauf 2 zeigt, was 0,20 m kosten: Der Bremsweg (3,6 cm) war länger als der Abstand zur Stoßstange '
+      '(2,5 cm), die Kollisionen stiegen auf 7,6 %. Lauf 3 hat mit 0,28 m wieder 10,5 cm Platz, bremst '
+      'stärker und dreht schneller, und er trainiert auf der neuen Karte des echten Geheges. Die Fahrzeit '
+      'ändert sich kaum: Sie ist durch Geschwindigkeit, Drehrate und das Drehen am Start begrenzt.', small)
+    image('paths_policy.png', 0.78,
+          'Abbildung 6: Die ersten 20 Testfahrten der trainierten Policy. Blauer Punkt = Start, grüner Stern = Ziel. '
+          'Titel und Farbe der Bahn: „goal“ = Ziel erreicht, „timeout“ = hängen geblieben, „collision“ = Kollision.')
+    image('paths_heading.png', 0.78,
+          'Abbildung 7: Dieselben 20 Fahrten mit der einfachen Baseline. Steht ein Hindernis im Weg, bleibt sie stehen.')
     P('Was diese Zahlen nicht zeigen', h2)
     bullets([
-        '<b>Echter Roboter:</b> Alles oben ist Simulation. Am Create3 bekommt die Policy Pfadpunkte von Nav2 statt des Endziels. Das ist ungetestet.',
-        '<b>Seitliches Streifen:</b> Die 1,4 % Kollisionen entstehen in Kurven. Die Regel schaut nur nach vorne.',
-        '<b>Nur ein vollständiger Lauf:</b> Seed 1 und 2 wurden bei 700.000 Schritten unterbrochen. Dort lagen sie bei 94 % und 93 %, Seed 0 an derselben Stelle bei 95 %.',
+        '<b>Echter Roboter:</b> Alles oben ist Simulation. Am Create3 bekommt die Policy Pfadpunkte von Nav2 '
+        'statt des Endziels, und Nav2 plant schon um gesehene Hindernisse herum.',
+        f'<b>Kollisionen:</b> {pct(pol["collision"])} der Fahrten enden mit Berührung. Bei {D} m Abstand '
+        'reicht der Bremsweg nicht immer, und der Keil schaut nur nach vorne.',
+        '<b>Nur ein Trainingslauf</b> (Seed 0) mit dieser Regel. Ein zweiter Seed würde zeigen, ob das '
+        'Ergebnis reproduzierbar ist.',
     ])
 
     # ---- 7 commands
@@ -540,16 +628,16 @@ def build_pdf(rows):
 
         python3 eval.py runs/gehege_ppo_seed0/policy.npz --config configs/gehege.yaml --episodes 500
         python3 eval.py heading --config configs/gehege.yaml --episodes 500        # Baseline'''))
-    raw_code('Policy auf den Roboter bringen und fahren', textwrap.dedent('''\
+    raw_code('Policy auf den Roboter bringen', textwrap.dedent('''\
         cp runs/gehege_ppo_seed0/policy.npz ../imdl_nav_ws/src/imdl_rl_nav/policies/policy.npz
-        nav_build
-
-        ros2 launch imdl_nav robot.launch.py                                          # Jetson
-        ros2 launch imdl_nav navigation.launch.py map:=$HOME/maps/my_map.yaml controller:=rl   # PC
-        ros2 run imdl_nav go_to 0.3 0.3 90                                            # x, y, Blickrichtung'''))
-    P('Ziele müssen im kleinen Gehege etwa 0,4 m von jeder Wand entfernt sein, sonst erreicht der '
-      'Roboter sie wegen der 0,34-m-Regel nicht. Wer core.py ändert, muss neu trainieren: Alte '
-      'policy.npz-Dateien werden dann beim Laden abgelehnt.', small)
+        nav_build'''))
+    raw_code('Fahren im Gehege (Bodenmarkierungen A, B, C, D, Mitte M)', textwrap.dedent('''\
+        ros2 launch imdl_nav robot.launch.py      # Jetson
+        gehege_start A                            # PC: Roboter steht auf A, Nase zur Mitte
+        fahre B C D A                             # PC, zweites Terminal
+        ros2 run imdl_nav gui                     # oder im Browser: http://127.0.0.1:8080'''))
+    P('Die ganze Bedienung steht in docs/BEDIENUNG.md. Wer core.py ändert, muss neu trainieren: '
+      'Alte policy.npz-Dateien werden dann beim Laden abgelehnt.', small)
 
     def footer(canvas, doc):
         canvas.saveState()
@@ -568,14 +656,47 @@ def build_pdf(rows):
     print('wrote', out)
 
 
+def branch():
+    import subprocess
+    try:
+        return subprocess.run(['git', '-C', REPO, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True,
+                              text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return '?'
+
+
+def evaluate_all(cfg, policy, untrained):
+    """The numbers of section 6, on fixed test drives (same seeds as eval.py)."""
+    from eval import plot
+    env = NavEnv(cfg)
+    stats = {'policy': evaluate(policy, env, 500, 1000), 'heading': evaluate(heading_policy, env, 500, 1000),
+             'untrained': evaluate(untrained, env, 100, 1000)}
+    for key, spec in (('gehege', 'arena:1.8x1.8'), ('mymap', 'maps/gehege.yaml')):
+        single = {**cfg, 'map': map_paths(spec)}
+        single.pop('map_weights', None)
+        stats[key] = evaluate(policy, NavEnv(single), 300, 1000)
+    for name, pol in (('policy', policy), ('heading', heading_policy)):
+        episodes = []
+        for ep in range(20):
+            outcome = run_episode(env, pol, 1000 + ep)['outcome']
+            episodes.append((env.map.copy(), env.path[0], env.goal, np.array(env.path), outcome))
+        plot(episodes, os.path.join(FIG, f'paths_{name}.png'))
+    return stats
+
+
 def main():
+    import yaml
+    with open(os.path.join(HERE, 'configs', 'gehege.yaml')) as f:
+        traincfg = yaml.safe_load(f)
     cfg = env_config(os.path.join(HERE, 'configs', 'gehege.yaml'))
     ckpts = watch.checkpoints(RUN)
+    policy, untrained = core.NumpyPolicy(os.path.join(RUN, 'policy.npz')), core.NumpyPolicy(ckpts[0][1])
     fig_flow()
     fig_map()
-    fig_sim(cfg, core.NumpyPolicy(ckpts[-1][1]), core.NumpyPolicy(ckpts[0][1]))
+    fig_sim(cfg, policy, untrained)
     rows = fig_curve()
-    build_pdf(rows)
+    stats = evaluate_all(cfg, policy, untrained)
+    build_pdf(rows, stats, NavEnv(cfg).cfg, traincfg)
 
 
 if __name__ == '__main__':

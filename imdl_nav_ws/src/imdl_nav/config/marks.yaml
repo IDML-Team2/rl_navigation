@@ -16,8 +16,8 @@
 
 map_file: ~/maps/gehege.yaml
 
-# The robot stops this far inside a mark (per axis). The marks are close to the walls:
-# with the 0.34 m safety rule it could not drive all the way onto them.
+# The robot stops this far inside a mark (per axis), towards the center. The marks are
+# 0.27 m from the walls, closer than the 0.28 m safety rule lets the robot drive head-on.
 goal_inset_m: 0.05
 
 marks:

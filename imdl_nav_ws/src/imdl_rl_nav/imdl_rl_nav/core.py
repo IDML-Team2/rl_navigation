@@ -26,10 +26,10 @@ import math
 import numpy as np
 
 # Robot limits: same as config/nav2.yaml (velocity_smoother, Regulated Pure Pursuit)
-V_MAX = 0.18          # m/s forward
-W_MAX = 0.90          # rad/s turning
+V_MAX = 0.19          # m/s forward
+W_MAX = 1.50          # rad/s turning
 ACC_V = 0.35          # m/s^2  speeding up
-DEC_V = 0.45          # m/s^2  braking
+DEC_V = 0.55          # m/s^2  braking
 ACC_W = 2.0           # rad/s^2
 
 # Observation
@@ -39,8 +39,10 @@ GOAL_SCALE = 2.0      # m, goal distances above this look the same to the policy
 OBS_DIM = N_BINS + 5
 
 # Safety rule. The lidar sits in the robot center; the Create3 body has a radius of
-# 0.175 m, so 0.34 m leaves about 16 cm between the bumper and the obstacle.
-SAFE_DIST = 0.34      # m, measured from the robot center
+# 0.175 m, so 0.28 m leaves 10.5 cm between the bumper and the obstacle. Braking from
+# full speed takes 3.3 cm (velocity_smoother: 0.55 m/s^2) plus up to 1.9 cm until the next
+# scan, so head-on the rule alone stops the robot in time (the simulator models the braking).
+SAFE_DIST = 0.28      # m, measured from the robot center
 FRONT_BINS = 3        # sectors left and right of straight ahead: 3 x 15 = +-45 degrees
 
 SPEC = {'n_bins': N_BINS, 'max_range': MAX_RANGE, 'goal_scale': GOAL_SCALE,

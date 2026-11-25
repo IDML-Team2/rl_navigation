@@ -190,14 +190,14 @@ controller_server:
     controller_plugins: [FollowPath] # name is used by the behavior tree
     FollowPath:
       plugin: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
-      desired_linear_vel: 0.18       # top speed straight ahead (m/s)
+      desired_linear_vel: 0.19       # top speed straight ahead (m/s), = core.V_MAX
       lookahead_dist: 0.25           # "carrot": point on the path the robot steers towards
       min_lookahead_dist: 0.15       # (shorter values made the robot stand still in our tests)
       max_lookahead_dist: 0.40
       lookahead_time: 1.5
       use_velocity_scaled_lookahead_dist: true
       use_rotate_to_heading: true    # turn in place first, then drive
-      rotate_to_heading_angular_vel: 0.9
+      rotate_to_heading_angular_vel: 1.5
       rotate_to_heading_min_angle: 0.6
       max_angular_accel: 2.0
       allow_reversing: false
@@ -223,10 +223,10 @@ velocity_smoother:
     smoothing_frequency: 30.0
     scale_velocities: false
     feedback: OPEN_LOOP
-    max_velocity: [0.18, 0.0, 0.90]    # [forward m/s, sideways, turning rad/s]
-    min_velocity: [-0.10, 0.0, -0.90]
+    max_velocity: [0.19, 0.0, 1.50]    # [forward m/s, sideways, turning rad/s], = core.V_MAX, W_MAX
+    min_velocity: [-0.10, 0.0, -1.50]
     max_accel: [0.35, 0.0, 2.0]        # speeding up (per second)
-    max_decel: [-0.45, 0.0, -4.0]      # braking (per second)
+    max_decel: [-0.55, 0.0, -4.0]      # braking (per second), = core.DEC_V
     odom_topic: odom
     odom_duration: 0.15
     deadband_velocity: [0.0, 0.0, 0.0]

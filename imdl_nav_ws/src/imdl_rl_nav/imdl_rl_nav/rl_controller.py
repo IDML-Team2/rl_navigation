@@ -16,7 +16,7 @@ Per cycle (10 Hz, like the simulator):
     2. observation (core.build_obs) -> policy -> (v, w)
     3. last few cm: stop and turn to the goal heading (Nav2 also checks the yaw)
     4. safety (core.apply_safety, same rule as in training): no forward motion if a
-       lidar reading within +-45 degrees in front is closer than stop_dist (0.34 m)
+       lidar reading within +-45 degrees in front is closer than stop_dist (core.SAFE_DIST, 0.28 m)
 """
 
 import math

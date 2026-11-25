@@ -44,9 +44,10 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from imdl_nav import marks
 from imdl_nav.nav_client import make_pose
 
-# A goal must be this far from walls. Driving head-on, the 0.34 m safety rule stops the
-# robot at 0.34 m; with Nav2's 0.10 m goal tolerance it still reaches goals from 0.24 m.
-MIN_WALL_CLEARANCE = 0.25
+# A goal must be this far from walls: Nav2 keeps the robot center 0.195 m (radius + margin)
+# away from them; head-on, the 0.28 m safety rule stops it at 0.28 m, within the
+# 0.10 m goal tolerance of goals 0.22 m from a wall.
+MIN_WALL_CLEARANCE = 0.22
 MAX_SCAN_POINTS = 240
 LIDAR_MIN_RANGE = 0.12
 STOP_TIMEOUT = 3.0
@@ -84,7 +85,7 @@ class GuiNode(Node):
         self.node_names = []
 
         self.phase = 'idle'
-        self.message = 'Bereit.'
+        self.message = 'Ready.'
         self.goal = None
         self.remaining = None
         self.generation = 0
@@ -114,10 +115,13 @@ class GuiNode(Node):
 
     def page_config(self):
         """Marks and geometry for the page. Works without marks (plain map)."""
-        angle, points = 0.0, []
+        angle, points, enclosure = 0.0, [], None
         try:
             config = marks.load()
             angle = float(config['enclosure']['angle_deg'])
+            e = config['enclosure']
+            if 'size_x' in e:              # straight outline of the walls, measured from the map
+                enclosure = {k: float(e[k]) for k in ('center_x', 'center_y', 'size_x', 'size_y', 'angle_deg')}
             for name in config['marks']:
                 x, y = marks.to_map(float(config['marks'][name]['x']),
                                     float(config['marks'][name]['y']), config)
@@ -126,7 +130,7 @@ class GuiNode(Node):
                                'goal': {'x': gx, 'y': gy, 'yaw': math.radians(yaw)}})
         except (OSError, ValueError, KeyError) as error:
             self.get_logger().warn(f'No floor marks available: {error}')
-        return {'marks': points, 'view_angle_deg': angle, 'robot_radius': self.robot_radius,
+        return {'marks': points, 'view_angle_deg': angle, 'enclosure': enclosure, 'robot_radius': self.robot_radius,
                 'min_wall_clearance': MIN_WALL_CLEARANCE}
 
     # -- inputs -------------------------------------------------------------------
@@ -184,27 +188,27 @@ class GuiNode(Node):
         with self.lock:
             grid, points = self.grid, self.scan_points
         if grid is None:
-            return 'Die Karte ist noch nicht geladen.'
+            return 'The map is not loaded yet.'
         col = math.floor((x - grid['origin'][0]) / grid['resolution'])
         row = math.floor((y - grid['origin'][1]) / grid['resolution'])
         if not (0 <= row < grid['height'] and 0 <= col < grid['width']) or grid['cells'][row, col] != 0:
-            return 'Dieser Punkt liegt außerhalb des Geheges.'
+            return 'This point is outside the enclosure.'
         if grid['clearance'][row, col] < MIN_WALL_CLEARANCE:
-            return 'Zu nah an der Wand.'
+            return 'Too close to the wall.'
         if len(points) and np.hypot(points[:, 0] - x, points[:, 1] - y).min() < self.robot_radius:
-            return 'An diesem Punkt steht ein Hindernis.'
+            return 'There is an obstacle at this point.'
         return None
 
     def block_reason(self):
         """Why no drive can be started right now, or None."""
         if 'slam_toolbox' in self.node_names:
-            return 'SLAM läuft noch auf dem Jetson. Beende mapping.launch.py und starte robot.launch.py.'
+            return 'SLAM is still running on the Jetson. Stop mapping.launch.py and start robot.launch.py.'
         if self.nav_active is None:
-            return 'Nav2 läuft nicht. Starte zuerst gehege_start.'
+            return 'Nav2 is not running. Start gehege_start first.'
         if not self.nav_active:
-            return 'Nav2 startet noch. Warte auf „Managed nodes are active“.'
+            return 'Nav2 is still starting. Wait for "Managed nodes are active".'
         if time.monotonic() - self.scan_time > 2.0:
-            return 'Keine Lidar-Daten. Läuft robot.launch.py auf dem Jetson?'
+            return 'No lidar data. Is robot.launch.py running on the Jetson?'
         return None
 
     def work_commands(self):
@@ -218,13 +222,13 @@ class GuiNode(Node):
             self.zero_ticks -= 1
             self.stop_pub.publish(Twist())
         if self.phase == 'stopping' and time.monotonic() - self.stop_time > STOP_TIMEOUT:
-            self.phase, self.message = 'stopped', 'Gestoppt.'
+            self.phase, self.message = 'stopped', 'Stopped.'
 
     def send_goal(self, x, y, yaw, label):
         self.generation += 1
         generation = self.generation
         self.stop_requested = False
-        self.phase, self.message = 'sending', f'Sende Ziel {label} …'
+        self.phase, self.message = 'sending', f'Sending goal {label} …'
         self.goal = {'x': x, 'y': y, 'yaw': yaw, 'label': label}
         self.remaining = None
         goal = NavigateToPose.Goal()
@@ -242,13 +246,13 @@ class GuiNode(Node):
             return
         handle = future.result()
         if not handle.accepted:
-            self.phase, self.message = 'failed', 'Nav2 hat das Ziel abgelehnt.'
+            self.phase, self.message = 'failed', 'Nav2 rejected the goal.'
             self.goal = None
             return
         if self.stop_requested:
             handle.cancel_goal_async()
         else:
-            self.phase, self.message = 'driving', f"Fahre zu {self.goal['label']}."
+            self.phase, self.message = 'driving', f"Driving to {self.goal['label']}."
         handle.get_result_async().add_done_callback(lambda f: self.on_result(generation, f))
 
     def on_result(self, generation, future):
@@ -256,12 +260,12 @@ class GuiNode(Node):
             return                                       # replaced by a newer goal
         status = future.result().status
         if status == GoalStatus.STATUS_SUCCEEDED:
-            self.phase, self.message = 'reached', f"Ziel {self.goal['label']} erreicht."
+            self.phase, self.message = 'reached', f"Reached {self.goal['label']}."
         elif status == GoalStatus.STATUS_CANCELED:
-            self.phase, self.message = 'stopped', 'Gestoppt.'
+            self.phase, self.message = 'stopped', 'Stopped.'
         else:
             self.phase = 'failed'
-            self.message = 'Ziel nicht erreicht: Der Weg ist blockiert oder es gibt keinen Weg.'
+            self.message = 'Goal not reached: the way is blocked or there is no path.'
         self.goal = None
         self.remaining = None
 
@@ -272,10 +276,10 @@ class GuiNode(Node):
         if self.cancel_all.service_is_ready():
             self.cancel_all.call_async(CancelGoal.Request())     # empty request = all goals
         if self.phase in ('sending', 'driving'):
-            self.phase, self.message = 'stopping', 'Stoppe …'
+            self.phase, self.message = 'stopping', 'Stopping …'
             self.stop_time = time.monotonic()
         elif self.phase != 'stopping':
-            self.phase, self.message = 'stopped', 'Gestoppt.'
+            self.phase, self.message = 'stopped', 'Stopped.'
 
     # -- state for the page ---------------------------------------------------------
     def robot_pose(self):
@@ -315,11 +319,11 @@ class GuiNode(Node):
         warnings = []
         duplicates = sorted({n for n in ('odom_to_tf', 'scan_restamper') if names.count(n) > 1})
         if duplicates:
-            warnings.append('Auf dem Jetson laufen alte Prozesse doppelt: ' + ', '.join(duplicates)
-                            + '. Beende sie und starte robot.launch.py neu.')
+            warnings.append('Old processes are running twice on the Jetson: ' + ', '.join(duplicates)
+                            + '. Stop them and restart robot.launch.py.')
         block = self.block_reason()
         if block is None and pose is None:
-            block = 'Die Roboterposition ist noch unbekannt.'
+            block = 'The robot position is not known yet.'
         state = {
             'phase': self.phase, 'message': self.message, 'goal': self.goal,
             'remaining': self.remaining, 'pose': pose, 'plan': self.plan,
@@ -365,7 +369,7 @@ def make_handler(node, page_path, port):
         def host_ok(self):
             if self.headers.get('Host') in allowed_hosts:
                 return True
-            self.error(403, 'Nur von diesem PC erreichbar.')
+            self.error(403, 'Only reachable from this PC.')
             return False
 
         def do_GET(self):
@@ -385,14 +389,14 @@ def make_handler(node, page_path, port):
             elif self.path == '/api/config':
                 self.reply(200, node.config_json)
             else:
-                self.error(404, 'Nicht gefunden.')
+                self.error(404, 'Not found.')
 
         def do_POST(self):
             # Requiring JSON means other websites cannot trigger a drive from the browser.
             if not self.host_ok():
                 return
             if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
-                self.error(415, 'JSON erwartet.')
+                self.error(415, 'JSON expected.')
                 return
             if self.path == '/api/stop':
                 node.commands.put(('stop',))
@@ -400,7 +404,7 @@ def make_handler(node, page_path, port):
             elif self.path == '/api/goal':
                 self.post_goal()
             else:
-                self.error(404, 'Nicht gefunden.')
+                self.error(404, 'Not found.')
 
         def post_goal(self):
             try:
@@ -409,11 +413,11 @@ def make_handler(node, page_path, port):
                     raise ValueError
                 data = json.loads(self.rfile.read(length))
                 x, y, yaw = float(data['x']), float(data['y']), float(data['yaw'])
-                label = str(data.get('label', 'Punkt'))[:20]
+                label = str(data.get('label', 'Point'))[:20]
                 if not all(math.isfinite(v) for v in (x, y, yaw)):
                     raise ValueError
             except (ValueError, KeyError, TypeError):
-                self.error(400, 'Ungültiges Ziel.')
+                self.error(400, 'Invalid goal.')
                 return
             problem = node.can_accept_goal() or node.goal_problem(x, y)
             if problem:
@@ -447,14 +451,14 @@ def main():
     try:
         server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(node, page, args.port))
     except OSError as error:
-        print(f'Port {args.port} ist nicht frei ({error}). Versuche: ros2 run imdl_nav gui --port 8090')
+        print(f'Port {args.port} is in use ({error}). Try: ros2 run imdl_nav gui --port 8090')
         executor.shutdown()
         spin_thread.join(timeout=2.0)
         node.destroy_node()
         rclpy.try_shutdown()
         raise SystemExit(1)
     server.daemon_threads = True
-    print(f'\n  Gehege-Steuerung: http://127.0.0.1:{args.port}\n  Beenden mit Ctrl+C\n', flush=True)
+    print(f'\n  Enclosure control: http://127.0.0.1:{args.port}\n  Stop with Ctrl+C\n', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

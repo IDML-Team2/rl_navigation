@@ -8,7 +8,7 @@
 What you see:
     dark disc + white nose    the Create3 (35 cm), nose = driving direction
     blue rays                 the 24 lidar sectors the policy gets
-    wedge in front            safety zone: +-45 degrees, 0.34 m. Green = free.
+    wedge in front            safety zone: +-45 degrees, core.SAFE_DIST (0.28 m). Green = free.
                               Red = something is too close -> the robot cannot drive
                               forward, it has to turn away.
     orange discs              objects that are not in the map
@@ -23,7 +23,11 @@ import math
 import os
 import re
 
-import numpy as np
+# One thread is plenty for drawing; otherwise numpy keeps every CPU core busy while idle.
+os.environ.setdefault('OMP_NUM_THREADS', '1')
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+
+import numpy as np  # noqa: E402
 
 from rl_nav_sim import core
 from rl_nav_sim.env import NavEnv
@@ -33,6 +37,8 @@ from rl_nav_sim.util import env_config, load_policy
 FLOOR, WALL, OUTSIDE = '#f3efe6', '#2f3542', '#c9ccd3'
 ROBOT, OBJECT, OBJECT_EDGE = '#30343f', '#e58e4b', '#b5622a'
 RAY, FREE_ZONE, BLOCKED_ZONE = '#4a90d9', '#35a05a', '#e03b3b'
+RING_COLOR = {'drive': '#4f8cff', 'blocked': '#f43f5e', 'goal': '#34d399', 'collision': '#f43f5e',
+              'timeout': '#f0a030'}
 OUTCOME_COLOR = {'goal': '#2e9e55', 'collision': '#d93636', 'timeout': '#e09a1f'}
 OUTCOME_TEXT = {'goal': 'GOAL REACHED', 'collision': 'COLLISION', 'timeout': 'TIME IS UP'}
 
@@ -68,7 +74,7 @@ class Scene:
 
     def start(self, seed):
         from matplotlib.colors import ListedColormap
-        from matplotlib.patches import Circle, Wedge
+        from matplotlib.patches import Circle, Polygon, Wedge
         env, ax = self.env, self.ax
         self.obs, _ = env.reset(seed=seed)
         self.done, self.outcome = False, None
@@ -92,13 +98,20 @@ class Scene:
         self.hits, = ax.plot([], [], 'o', color=RAY, ms=2.5, alpha=0.8, zorder=4)
         self.trail, = ax.plot([], [], '-', color=RAY, lw=2.2, alpha=0.9, zorder=5,
                               solid_capstyle='round')
-        self.body = Circle((env.x, env.y), env.cfg['robot_radius'], fc=ROBOT, ec='#11131a', lw=1.5, zorder=6)
-        self.ring = Circle((env.x, env.y), env.cfg['robot_radius'] * 0.72, fc='none', ec='#5b6170',
-                           lw=1.0, zorder=7)
-        self.puck = Circle((env.x, env.y), 0.035, fc='#9aa3b5', ec='#11131a', lw=0.8, zorder=8)
-        for patch in (self.body, self.ring, self.puck):
+        # Create3 seen from above: body, two wheels, bumper over the front half, light ring
+        # (blue = driving, red = closer than SAFE_DIST, green/orange/red at the end), lidar.
+        r = env.cfg['robot_radius']
+        self.shadow = Circle((env.x, env.y), r, fc='black', ec='none', alpha=0.18, zorder=6)
+        self.body = Circle((env.x, env.y), r, fc=ROBOT, ec='#11131a', lw=1.2, zorder=6)
+        self.wheels = [Polygon(np.zeros((4, 2)), closed=True, fc='#0b0e13', ec='none', zorder=6)
+                       for _ in range(2)]
+        self.bumper = Wedge((env.x, env.y), r * 0.98, -97, 97, width=r * 0.16, fc='#c3ccd8',
+                            ec='#8d99a8', lw=0.8, zorder=7)
+        self.ring = Circle((env.x, env.y), r * 0.6, fc='none', ec=RING_COLOR['drive'], lw=3.2, zorder=7)
+        self.puck = Circle((env.x, env.y), r * 0.24, fc='#0b0f15', ec='#5b6170', lw=0.8, zorder=8)
+        self.led = Circle((env.x, env.y), r * 0.06, fc=RING_COLOR['drive'], ec='none', zorder=8)
+        for patch in (self.shadow, self.body, *self.wheels, self.bumper, self.ring, self.puck, self.led):
             ax.add_patch(patch)
-        self.nose, = ax.plot([], [], '-', color='white', lw=3, solid_capstyle='round', zorder=8)
         self.hud = ax.text(0.5, -0.02, '', transform=ax.transAxes, fontsize=9, family='monospace',
                            color='#2f3542', va='top', ha='center', zorder=10)
         self.banner = ax.text(0.5, 0.93, '', transform=ax.transAxes, fontsize=15, weight='bold',
@@ -133,10 +146,18 @@ class Scene:
     def draw(self):
         env = self.env
         x, y, yaw, r = env.x, env.y, env.yaw, env.cfg['robot_radius']
+        c, s = math.cos(yaw), math.sin(yaw)
+        self.shadow.center = (x + 0.012, y - 0.012)
         for patch in (self.body, self.ring, self.puck):
             patch.center = (x, y)
-        self.nose.set_data([x + 0.45 * r * math.cos(yaw), x + 0.95 * r * math.cos(yaw)],
-                           [y + 0.45 * r * math.sin(yaw), y + 0.95 * r * math.sin(yaw)])
+        self.bumper.set_center((x, y))
+        self.bumper.set_theta1(math.degrees(yaw) - 97)
+        self.bumper.set_theta2(math.degrees(yaw) + 97)
+        for wheel, side in zip(self.wheels, (-1, 1)):
+            corners = [(-0.3 * r, side * 0.78 * r), (0.3 * r, side * 0.78 * r),
+                       (0.3 * r, side * 0.94 * r), (-0.3 * r, side * 0.94 * r)]
+            wheel.set_xy([(x + u * c - v * s, y + u * s + v * c) for u, v in corners])
+        self.led.center = (x + 0.78 * r * c, y + 0.78 * r * s)
         path = np.array(env.path)
         self.trail.set_data(path[:, 0], path[:, 1])
         a = self.centers + yaw
@@ -152,11 +173,14 @@ class Scene:
         self.zone.set_center((x, y))
         self.zone.set_theta1(math.degrees(yaw) - half)
         self.zone.set_theta2(math.degrees(yaw) + half)
+        light = RING_COLOR[self.outcome or ('blocked' if blocked else 'drive')]
+        self.ring.set_edgecolor(light)
+        self.led.set_facecolor(light)
         color = BLOCKED_ZONE if blocked else FREE_ZONE
         self.zone.set_facecolor(color)
         self.zone.set_edgecolor(color)
         self.zone.set_alpha(0.45 if blocked else 0.22)
-        state = 'closer than 0.34 m: must turn away' if blocked else 'way ahead is free'
+        state = f'closer than {core.SAFE_DIST:.2f} m: must turn away' if blocked else 'way ahead is free'
         self.hud.set_text(f't {env.steps * env.cfg["dt"]:4.1f} s   v {env.v:.2f} m/s   '
                           f'w {env.w:+.2f} rad/s\n{state}')
         self.hud.set_color(BLOCKED_ZONE if blocked else '#2f3542')
