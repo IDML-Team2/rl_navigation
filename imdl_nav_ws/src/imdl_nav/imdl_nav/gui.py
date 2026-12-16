@@ -347,7 +347,8 @@ class GuiNode(Node):
 
 
 def make_handler(node, page_path, port):
-    allowed_hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+    # Any port: a forwarded port (VS Code, ssh -L) may differ on the viewing PC.
+    allowed_hosts = {'127.0.0.1', 'localhost'}
 
     class Handler(BaseHTTPRequestHandler):
 
@@ -367,7 +368,7 @@ def make_handler(node, page_path, port):
             self.reply(code, json.dumps({'error': text}).encode())
 
         def host_ok(self):
-            if self.headers.get('Host') in allowed_hosts:
+            if self.headers.get('Host', '').rsplit(':', 1)[0] in allowed_hosts:
                 return True
             self.error(403, 'Only reachable from this PC.')
             return False
