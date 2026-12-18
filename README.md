@@ -17,6 +17,8 @@ Milestone 2: the robot follows Nav2's path with a **trained RL policy** instead 
 
 **Driving in the enclosure with the floor marks: [docs/BEDIENUNG.md](docs/BEDIENUNG.md).**
 
+**RealSense camera next to the lidar (setup, checks, training): [docs/KAMERA.md](docs/KAMERA.md).**
+
 **To run SLAM and navigation with the robot, follow
 [imdl_nav_ws/README.md](imdl_nav_ws/README.md).**
 
@@ -26,8 +28,8 @@ Milestone 2: the robot follows Nav2's path with a **trained RL policy** instead 
 waypoints / go_to ──> bt_navigator ──> planner_server ──> /plan ─────────────┐
                            │                                                  ▼
                            └──> controller_server (RPP) ──> cmd_vel_rpp   rl_controller ──> cmd_vel_nav
-                                 (goal + progress checking;   (only "Nav2 is   (policy on /scan,   │
-                                  its commands are discarded)  following" signal) AMCL pose, path)   ▼
+                                 (goal + progress checking;   (only "Nav2 is   (policy on /scan +  │
+                                  its commands are discarded)  following" signal) /camera_scan, AMCL ▼
                                                                                   velocity_smoother ──> /<ns>/cmd_vel
 ```
 

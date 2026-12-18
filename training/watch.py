@@ -12,6 +12,9 @@ What you see:
                               Red = something is too close -> the robot cannot drive
                               forward, it has to turn away.
     orange discs              objects that are not in the map
+    hatched pale discs        LOW objects: below the lidar plane, only the camera sees them
+    light cone in front       camera view (core.CAM_FOV); cyan dots = remembered camera points
+    small dark bar            the camera housing (can hit things if it sticks out)
     green rings               the goal
     curves on the right       test results during training (100 fixed drives per point)
 """
@@ -37,6 +40,7 @@ from rl_nav_sim.util import env_config, load_policy
 FLOOR, WALL, OUTSIDE = '#f3efe6', '#2f3542', '#c9ccd3'
 ROBOT, OBJECT, OBJECT_EDGE = '#30343f', '#e58e4b', '#b5622a'
 RAY, FREE_ZONE, BLOCKED_ZONE = '#4a90d9', '#35a05a', '#e03b3b'
+LOW_OBJECT, CAM_VIEW, CAM_POINT = '#f6d2b3', '#7fd3f0', '#0fb5d6'
 RING_COLOR = {'drive': '#4f8cff', 'blocked': '#f43f5e', 'goal': '#34d399', 'collision': '#f43f5e',
               'timeout': '#f0a030'}
 OUTCOME_COLOR = {'goal': '#2e9e55', 'collision': '#d93636', 'timeout': '#e09a1f'}
@@ -85,8 +89,15 @@ class Scene:
         cells[base.cells == OCCUPIED] = 2
         ax.imshow(cells, origin='lower', extent=base.extent(), interpolation='nearest',
                   cmap=ListedColormap([FLOOR, OUTSIDE, WALL]), vmin=0, vmax=2, zorder=0)
-        for ox, oy, orad in env.obstacles:
-            ax.add_patch(Circle((ox, oy), orad, fc=OBJECT, ec=OBJECT_EDGE, lw=1.5, zorder=3))
+        for (ox, oy, orad), low in zip(env.obstacles, env.low):
+            ax.add_patch(Circle((ox, oy), orad, fc=LOW_OBJECT if low else OBJECT, ec=OBJECT_EDGE,
+                                lw=1.5, hatch='///' if low else None, zorder=3))
+        self.camera = bool(env.cfg['camera'])
+        if self.camera:
+            self.cam_view = Wedge((0, 0), core.CAM_MAX_RANGE, 0, 1, width=core.CAM_MAX_RANGE - core.CAM_MIN_RANGE,
+                                  fc=CAM_VIEW, ec='none', alpha=0.13, zorder=1)
+            ax.add_patch(self.cam_view)
+            self.cam_mem, = ax.plot([], [], '.', color=CAM_POINT, ms=3, alpha=0.8, zorder=4)
         for rad, alpha in ((0.16, 0.15), (0.10, 0.3), (0.04, 0.9)):
             ax.add_patch(Circle(env.goal, rad, fc=OUTCOME_COLOR['goal'], ec='none', alpha=alpha, zorder=2))
         ax.plot(env.x, env.y, 'o', ms=5, mfc='none', mec='#8a8f9c', zorder=2)
@@ -112,6 +123,10 @@ class Scene:
         self.led = Circle((env.x, env.y), r * 0.06, fc=RING_COLOR['drive'], ec='none', zorder=8)
         for patch in (self.shadow, self.body, *self.wheels, self.bumper, self.ring, self.puck, self.led):
             ax.add_patch(patch)
+        if self.camera:
+            self.cam_body = Polygon(np.zeros((4, 2)), closed=True, fc='#1d2129', ec='#7fd3f0',
+                                    lw=1.2, zorder=8)
+            ax.add_patch(self.cam_body)
         self.hud = ax.text(0.5, -0.02, '', transform=ax.transAxes, fontsize=9, family='monospace',
                            color='#2f3542', va='top', ha='center', zorder=10)
         self.banner = ax.text(0.5, 0.93, '', transform=ax.transAxes, fontsize=15, weight='bold',
@@ -168,7 +183,16 @@ class Scene:
                            np.column_stack([np.full_like(a, y), ey, nan]).ravel())
         seen = d < core.MAX_RANGE
         self.hits.set_data(ex[seen], ey[seen])
-        blocked = core.front_min(env.bins) < core.SAFE_DIST
+        blocked = env.blocked or core.is_blocked(env.bins, tip_dist=core.TIP_SAFE_DIST if self.camera else 0.0)
+        if self.camera:
+            cx, cy = env._cam_pos()
+            (fx0, fy0), (fx1, fy1) = core.CAM_FRONT[0], core.CAM_FRONT[-1]
+            self.cam_body.set_xy(env._to_world([(fx0, fy0), (fx1, fy1), (fx1 - 0.03, fy1), (fx0 - 0.03, fy0)]))
+            self.cam_view.set_center((cx, cy))
+            self.cam_view.set_theta1(math.degrees(yaw - core.CAM_FOV / 2))
+            self.cam_view.set_theta2(math.degrees(yaw + core.CAM_FOV / 2))
+            mx, my = env.memory.xy[:, 0], env.memory.xy[:, 1]
+            self.cam_mem.set_data(mx, my)
         half = core.FRONT_BINS * 360.0 / core.N_BINS
         self.zone.set_center((x, y))
         self.zone.set_theta1(math.degrees(yaw) - half)
@@ -180,7 +204,7 @@ class Scene:
         self.zone.set_facecolor(color)
         self.zone.set_edgecolor(color)
         self.zone.set_alpha(0.45 if blocked else 0.22)
-        state = f'closer than {core.SAFE_DIST:.2f} m: must turn away' if blocked else 'way ahead is free'
+        state = 'something too close in front: must turn away' if blocked else 'way ahead is free'
         self.hud.set_text(f't {env.steps * env.cfg["dt"]:4.1f} s   v {env.v:.2f} m/s   '
                           f'w {env.w:+.2f} rad/s\n{state}')
         self.hud.set_color(BLOCKED_ZONE if blocked else '#2f3542')

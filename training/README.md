@@ -8,7 +8,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ## What the policy learns
 
-A local controller: from 24 lidar sectors (up to 2 m), the goal (distance, angle in the robot frame)
+A local controller: from 24 sectors (up to 2 m; closest of lidar and RealSense camera, see
+[docs/KAMERA.md](../docs/KAMERA.md)), the goal (distance, angle in the robot frame)
 and its current velocity, output forward speed (0 … 0.18 m/s) and turn rate (±0.9 rad/s).
 On the robot the "goal" is a point 0.6 m ahead on Nav2's global path.
 

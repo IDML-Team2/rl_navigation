@@ -1,5 +1,5 @@
 # Our setup: Create3 (35 cm diameter, lidar in the center) in the 1.6 x 1.6 m enclosure
-# with always 2 objects of 16-25 cm diameter.
+# with 0-3 cylinders of 20 cm diameter and always 3 wooden cubes of 3 x 3 cm (different colours).
 # Safety rule: a lidar reading in front closer than 0.28 m -> no forward motion, the
 # robot has to turn away and find another way to the goal (core.py, also on the robot).
 #
@@ -24,10 +24,20 @@ env:
   robot_radius: 0.175           # Create3 body: 35 cm diameter. Touching something = collision
   goal_min_dist: 0.4
   goal_max_dist: 2.0
-  n_obstacles: [2, 2]           # always exactly 2 objects in the enclosure
-  obstacle_radius: [0.08, 0.125]   # our objects: 16-25 cm diameter
-  obstacle_on_path: 0.6         # 60 % of episodes: one object stands between start and goal
+  n_obstacles: [0, 3]           # 0 to 3 cylinders, different every time
+  obstacle_radius: [0.10, 0.10]    # our cylinders: 20 cm diameter (taller than the lidar plane)
+  obstacle_on_path: 0.6         # 60 % of episodes: one cylinder stands between start and goal
   max_steps: 400                # 40 s
+  # RealSense (core.USE_CAMERA): +-43 degrees in front, remembered for core.CAM_MEMORY s.
+  camera: true
+  low_obstacle_share: 0.0       # share of the objects above that are LOWER than the lidar plane
+  # Our 3 x 3 cm wooden cubes: the lidar (13.5 cm high) never sees them, only the cube detector
+  # (perception-and-navigation) does, up to ~1.5 m (MIN_AREA_PX at 1280x720 colour).
+  resolution: 0.01              # 1 cm cells, otherwise a 3 cm cube falls between the cells
+  n_cubes: [3, 3]               # always 3 cubes (red / green / blue / yellow for the detector)
+  cube_size: 0.03
+  cube_on_path: 0.5             # half of the drives: one cube lies between start and goal
+                                # (detection range: core.CUBE_MAX_RANGE)
 
 ppo:
   learning_rate: 0.0003

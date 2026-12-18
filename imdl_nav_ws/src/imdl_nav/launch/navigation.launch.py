@@ -70,6 +70,13 @@ def nav2_params_with_robot_geometry(nav2_file, robot_file):
         costmap['inflation_layer']['cost_scaling_factor'] = cost_scaling
         costmap['obstacle_layer']['scan']['obstacle_min_range'] = min_range
         costmap['obstacle_layer']['scan']['raytrace_min_range'] = min_range
+    camera = robot_config.get('camera')
+    if not camera:                       # no camera mounted: lidar only
+        for name in ('global_costmap', 'local_costmap'):
+            costmap = params[name][name]['ros__parameters']
+            costmap['plugins'] = [p for p in costmap['plugins'] if p not in ('camera_layer', 'cube_layer')]
+            costmap.pop('camera_layer', None)
+            costmap.pop('cube_layer', None)
     params['amcl']['ros__parameters']['laser_min_range'] = min_range
     params['planner_server']['ros__parameters']['GridBased']['cost_travel_multiplier'] = keep_away
 
@@ -78,7 +85,8 @@ def nav2_params_with_robot_geometry(nav2_file, robot_file):
     out.close()
     summary = (f'Robot: {size}, inflation {inflation:.2f} m, cost scaling {cost_scaling:g}, '
                f'path keep-away {keep_away:g}, '
-               f'lidar readings closer than {min_range:.2f} m ignored (from robot.yaml)')
+               f'lidar readings closer than {min_range:.2f} m ignored, '
+               f'camera {"on (/camera_scan)" if camera else "off"} (from robot.yaml)')
     return out.name, summary
 
 
@@ -116,6 +124,8 @@ def nodes(context):
                  parameters=[{
                      'policy_file': policy,
                      'min_range': robot_config['lidar']['ignore_closer_than_cm'] / 100.0,
+                     'use_camera': bool(robot_config.get('camera')),
+                     'camera_frame': (robot_config.get('camera') or {}).get('frame', 'camera_link'),
                  }],
                  output='screen'),
         ]

@@ -63,6 +63,24 @@ Dann im Browser auf dem PC **http://127.0.0.1:8080** öffnen.
 
 Rot getönte Bereiche liegen zu nah an der Wand und können nicht als Ziel gewählt werden.
 
+### Würfel finden
+
+Rechts unter **Find cube** gibt es einen Knopf pro Farbe (rot, grün, blau, gelb). Voraussetzung:
+Auf dem Jetson läuft `robot.launch.py` mit Kamera und Würfel-Detektor. Oben muss der Chip
+**Cube detector active** grün sein (Einrichtung: [KAMERA.md](KAMERA.md)).
+
+1. Farbe drücken.
+2. Ist der Würfel schon bekannt (Knopf zeigt „found“), fährt der Roboter direkt hin. Sonst sucht
+   er: erst in der Mitte einmal im Kreis drehen, dann die Marken abfahren, bis der Detektor die
+   Farbe sieht.
+3. Er hält **45 cm** vor dem Würfel (Robotermitte bis Würfel, also ~27 cm Luft vor dem Bumper)
+   und dreht sich am Ende fein nach, bis er **auf 2° genau gerade** auf den Würfel zeigt. Der
+   Status zeigt danach Abstand und Restwinkel.
+
+Bekannte Würfel erscheinen als farbige Quadrate auf der Karte. Nach dem Umstellen der Würfel
+**Forget** drücken. Findet der Roboter einen Würfel nicht mehr an der alten Stelle, sucht er
+ohnehin neu. Der Abstand steht als `CUBE_STOP_DIST` in `imdl_nav/cube_hunt.py`.
+
 ## Einmalig: Karte erstellen
 
 Nur beim ersten Mal nötig, oder wenn die Wände verschoben wurden. Hindernisse dabei aus dem Gehege nehmen.

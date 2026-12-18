@@ -4,10 +4,24 @@ One episode: random start pose, random goal, random round obstacles that are
 NOT in the map (boxes, bottles, chair legs). The policy only sees what
 core.build_obs() builds – exactly like on the robot.
 
-Safety rule (core.apply_safety, also active on the robot): if a lidar reading in
-front (+-45 degrees) is closer than core.SAFE_DIST (0.28 m from the robot
-center), the robot cannot drive forward. It has to turn away to get on. As on the
-robot, it does not stop at once: the velocity smoother brakes at core.DEC_V.
+Two sensors, like on the robot (core.py):
+    lidar   360 degrees, sees walls and TALL obstacles only (one plane, 13.5 cm high)
+    camera  core.CAM_FOV in front, from core.CAM_MIN_RANGE to core.CAM_MAX_RANGE, sees
+            everything incl. LOW obstacles ('low_obstacle_share'); its points go through
+            core.CameraMemory, exactly like in rl_controller.
+    cubes   small cubes ('n_cubes', 'cube_size', e.g. 3 cm): far below the lidar plane, and
+            only found by the cube detector up to core.CUBE_MAX_RANGE (it needs enough pixels).
+            'resolution' must be fine enough for them (1 cm).
+The policy gets the closest of both per sector.
+
+Safety rule (core.apply_safety, also active on the robot): if a reading in front
+(+-45 degrees) is closer than core.SAFE_DIST (0.28 m from the robot center), or
+straight ahead closer than core.TIP_SAFE_DIST (the camera sticks out), the robot cannot
+drive forward. It has to turn away to get on. As on the robot, it does not stop at
+once: the velocity smoother brakes at core.DEC_V.
+
+Collision: the round body (robot_radius) touches something, or - only if it sticks out
+of the body - the front edge of the camera (core.CAM_FRONT).
 """
 
 import math
@@ -41,6 +55,18 @@ DEFAULTS = {
     'rays_per_bin': 3,
     'scan_noise_std': 0.01,      # m
     'scan_dropout': 0.02,        # share of readings that come back as "no echo"
+    'camera': core.USE_CAMERA,   # RealSense on the robot: camera rays, memory, camera body
+    'low_obstacle_share': 0.0,   # share of random obstacles LOWER than the lidar plane:
+                                 # only the camera sees them
+    'cam_rays': 175,             # rays across the field of view (0.5 degrees apart: a 3 cm
+                                 # cube at 1.5 m is only 1.1 degrees wide)
+    'resolution': None,          # m, refine the maps to this cell size (None = as loaded)
+    'n_cubes': [0, 0],           # small cubes per episode (min, max): only the camera sees them
+    'cube_size': 0.03,           # m, edge length (modelled as a disc of 0.57 x size radius)
+    'cube_on_path': 0.0,         # chance that the first cube is put between start and goal
+                                 # (detected up to core.CUBE_MAX_RANGE)
+    'cam_noise_std': 0.01,       # m at 1 m distance; depth noise grows with distance^2
+    'cam_dropout': 0.05,         # share of camera rays without depth
     'reward': {'progress': 10.0,     # per meter closer to the goal
                'goal': 10.0,
                'collision': -15.0,   # more than 40 s of time costs: crashing never pays
@@ -63,12 +89,19 @@ class NavEnv(gym.Env):
         self.cfg = merged(config)
         maps = self.cfg['map'] if isinstance(self.cfg['map'], list) else [self.cfg['map']]
         self.base_maps = [GridMap.load(m) for m in maps]
+        if self.cfg['resolution']:
+            self.base_maps = [m.refined(self.cfg['resolution']) for m in self.base_maps]
         self.base_clear = [m.clearance() for m in self.base_maps]
         self.observation_space = gym.spaces.Box(-1.0, 1.0, (core.OBS_DIM,), np.float32)
         self.action_space = gym.spaces.Box(-1.0, 1.0, (2,), np.float32)
         n = core.N_BINS * self.cfg['rays_per_bin']
         self.ray_angles = (np.arange(n) + 0.5) / n * 2.0 * math.pi - math.pi   # robot frame
-        self.map = None
+        m = self.cfg['cam_rays']
+        self.cam_angles = (np.arange(m) + 0.5) / m * core.CAM_FOV - core.CAM_FOV / 2.0
+        self.memory = core.CameraMemory()
+        self.cube_memory = core.CameraMemory(max_range=core.CUBE_MAX_RANGE)
+        self.map = self.lidar_map = None
+        self.cam_points = np.zeros((0, 2))
 
     # -- episode setup -------------------------------------------------------
     def _obstacle_radius(self, rng):
@@ -125,7 +158,10 @@ class NavEnv(gym.Env):
             return None
 
         # Every obstacle must fit: not on the robot at start / goal, not into another obstacle.
-        grid, obstacles = base.copy(), []
+        # grid: everything (collision); lidar_grid: only what the lidar plane hits;
+        # cam_grid: everything but the cubes (those only the cube detector sees).
+        grid, lidar_grid, cam_grid = base.copy(), base.copy(), base.copy()
+        obstacles, low = [], []
         orows, ocols = np.nonzero(clear >= 0.05)          # obstacles may stand close to walls
 
         def fits(ox, oy, orad):
@@ -153,12 +189,39 @@ class NavEnv(gym.Env):
                         break
                 else:
                     return None
+            is_low = bool(cfg['camera'] and rng.random() < cfg['low_obstacle_share'])
             grid.add_disc(*spot, orad)
+            cam_grid.add_disc(*spot, orad)
+            if not is_low:
+                lidar_grid.add_disc(*spot, orad)
             obstacles.append((float(spot[0]), float(spot[1]), orad))
-        self.map = grid
+            low.append(is_low)
+
+        # Small cubes: in the collision map only (lidar never, only the cube detector)
+        crad = 0.57 * cfg['cube_size']
+        lo, hi = cfg['n_cubes']
+        n_cubes = int(rng.integers(lo, hi + 1)) if (cfg['camera'] and hi > 0 and with_obstacles) else 0
+        for k in range(n_cubes):
+            for _ in range(40):
+                if k == 0 and rng.random() < cfg['cube_on_path']:
+                    t, side = rng.uniform(0.3, 0.7), rng.uniform(-0.1, 0.1)
+                    dx, dy = goal[0] - sx, goal[1] - sy
+                    n = math.hypot(dx, dy)
+                    spot = (sx + t * dx - side * dy / n, sy + t * dy + side * dx / n)
+                else:
+                    j = rng.integers(len(orows))
+                    spot = tuple(float(c) for c in base.to_world(orows[j], ocols[j]))
+                if fits(*spot, crad):
+                    break
+            else:
+                return None
+            grid.add_disc(*spot, crad)
+            obstacles.append((float(spot[0]), float(spot[1]), crad))
+            low.append(True)
+        self.map, self.lidar_map, self.cam_map = grid, lidar_grid, cam_grid
         if cfg['require_reachable'] and obstacles and not self._reachable(sx, sy, *goal):
             return None
-        return sx, sy, goal, obstacles
+        return sx, sy, goal, obstacles, low
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -176,12 +239,17 @@ class NavEnv(gym.Env):
                 break
         if layout is None:
             raise RuntimeError(f"map {self.cfg['map']}: could not place start and goal")
-        sx, sy, self.goal, self.obstacles = layout
+        sx, sy, self.goal, self.obstacles, self.low = layout
 
         self.clear = self.map.clearance()
         self.x, self.y = sx, sy
-        self.yaw = float(rng.uniform(-math.pi, math.pi))
+        for _ in range(50):                # a heading where the camera does not touch anything
+            self.yaw = float(rng.uniform(-math.pi, math.pi))
+            if not self._collision():
+                break
         self.v = self.w = 0.0
+        self.memory.reset()
+        self.cube_memory.reset()
         self.steps = self.blocked_steps = 0
         self.blocked = False
         self.path = [(self.x, self.y)]
@@ -192,23 +260,69 @@ class NavEnv(gym.Env):
     def _goal(self):
         return core.goal_in_robot_frame(self.x, self.y, self.yaw, *self.goal)
 
-    def _scan(self):
-        ranges = self.map.raycast(self.x, self.y, self.ray_angles + self.yaw, core.MAX_RANGE)
+    def _cam_pos(self):
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        return self.x + c * core.CAM_X - s * core.CAM_Y, self.y + s * core.CAM_X + c * core.CAM_Y
+
+    def _lidar_scan(self):
+        ranges = self.lidar_map.raycast(self.x, self.y, self.ray_angles + self.yaw, core.MAX_RANGE)
         rng = self.np_random
         ranges = ranges + rng.normal(0.0, self.cfg['scan_noise_std'], ranges.shape)
         ranges[rng.random(ranges.shape) < self.cfg['scan_dropout']] = np.inf
         return core.scan_to_bins(ranges, self.ray_angles)
+
+    def _camera_points(self):
+        """What the camera sees now, in the robot frame:
+        full scan (like /camera_scan): walls and objects, but not the flat cubes;
+        cubes (like /cube_scan): only cube hits, only up to core.CUBE_MAX_RANGE."""
+        cx, cy = self._cam_pos()
+        angles = self.cam_angles + self.yaw
+        full = self.cam_map.raycast(cx, cy, angles, core.CAM_MAX_RANGE)
+        with_cubes = self.map.raycast(cx, cy, angles, min(core.CUBE_MAX_RANGE, core.CAM_MAX_RANGE))
+        rng = self.np_random
+        out = []
+        for r, ok in ((full, np.ones(full.shape, bool)), (with_cubes, with_cubes < full - 0.005)):
+            r = r + rng.normal(0.0, 1.0, r.shape) * self.cfg['cam_noise_std'] * np.minimum(r, 3.0) ** 2
+            ok = ok & np.isfinite(r) & (r >= core.CAM_MIN_RANGE) & (rng.random(r.shape) >= self.cfg['cam_dropout'])
+            a, d = self.cam_angles[ok], r[ok]
+            out.append(np.column_stack([core.CAM_X + d * np.cos(a), core.CAM_Y + d * np.sin(a)]))
+        return out
+
+    def _scan(self):
+        """Sectors the policy sees: lidar, and with the camera the closest of lidar, camera
+        memory and cube memory (two memories, as in rl_controller)."""
+        self.lidar_bins = self._lidar_scan()
+        if not self.cfg['camera']:
+            return self.lidar_bins
+        pose, t = (self.x, self.y, self.yaw), self.steps * self.cfg['dt']
+        full, cubes = self._camera_points()
+        self.cam_points = np.vstack([full, cubes])
+        self.memory.update(pose, t, full)
+        self.cube_memory.update(pose, t, cubes)
+        self.cam_bins = np.minimum(self.memory.bins(pose), self.cube_memory.bins(pose))
+        return np.minimum(self.lidar_bins, self.cam_bins)
 
     def _obs(self):
         self.bins = self._scan()
         dist, angle = self._goal()
         return core.build_obs(self.bins, dist, angle, self.v, self.w)
 
-    def _collision(self):
-        row, col = self.map.to_cell(self.x, self.y)
+    def _touches(self, x, y, radius):
+        row, col = self.map.to_cell(x, y)
         if not (0 <= row < self.map.height and 0 <= col < self.map.width):
             return True
-        return self.clear[row, col] < self.cfg['robot_radius']
+        return self.clear[row, col] < radius
+
+    def _collision(self):
+        if self._touches(self.x, self.y, self.cfg['robot_radius']):
+            return True
+        if not (self.cfg['camera'] and core.CAM_STICKS_OUT):
+            return False
+        return any(self._touches(px, py, 0.01) for px, py in self._to_world(core.CAM_FRONT))
+
+    def _to_world(self, points):
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        return [(self.x + c * u - s * v, self.y + s * u + c * v) for u, v in points]
 
     # -- step ----------------------------------------------------------------
     def step(self, action):
@@ -218,7 +332,8 @@ class NavEnv(gym.Env):
         self.v, self.w = core.limit_accel(v_cmd, w_cmd, self.v, self.w, dt)
         self.blocked = False
         if cfg['safety_rule']:             # uses the scan the policy just saw, like the ROS node
-            v_safe, self.blocked = core.apply_safety(self.v, self.bins)
+            v_safe, self.blocked = core.apply_safety(
+                self.v, self.bins, tip_dist=core.TIP_SAFE_DIST if cfg['camera'] else 0.0)
             if self.blocked:               # the rule sends 0, the velocity smoother brakes to it
                 self.v = max(v_safe, v_prev - core.DEC_V * dt)
         self.blocked_steps += self.blocked

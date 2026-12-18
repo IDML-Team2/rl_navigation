@@ -74,6 +74,17 @@ class GridMap:
     def copy(self):
         return GridMap(self.cells.copy(), self.resolution, self.origin_x, self.origin_y)
 
+    def refined(self, resolution):
+        """Same map with smaller cells (each cell split into k x k), e.g. so 3 cm cubes fit.
+        resolution must divide the current one (0.05 -> 0.01, 0.03 -> 0.01)."""
+        k = int(round(self.resolution / resolution))
+        if k <= 1:
+            return self.copy()
+        if abs(self.resolution / k - resolution) > 1e-6:
+            raise ValueError(f'resolution {resolution} does not divide the map resolution {self.resolution}')
+        cells = np.repeat(np.repeat(self.cells, k, axis=0), k, axis=1)
+        return GridMap(cells, self.resolution / k, self.origin_x, self.origin_y)
+
     # -- coordinates --------------------------------------------------------
     def to_cell(self, x, y):
         return (np.floor((np.asarray(y) - self.origin_y) / self.resolution).astype(int),

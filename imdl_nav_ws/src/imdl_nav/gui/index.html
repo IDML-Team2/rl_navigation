@@ -91,7 +91,7 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: v
 .ring { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
   background: rgba(148, 163, 184, .12); color: var(--muted); }
 .ring svg { width: 20px; height: 20px; }
-.phase[data-p="driving"] .ring, .phase[data-p="sending"] .ring { background: rgba(79, 140, 255, .16); color: var(--accent);
+.phase[data-p="driving"] .ring, .phase[data-p="sending"] .ring, .phase[data-p="aligning"] .ring { background: rgba(79, 140, 255, .16); color: var(--accent);
   animation: pulse 1.6s ease-out infinite; }
 .phase[data-p="reached"] .ring { background: rgba(52, 211, 153, .16); color: var(--ok); }
 .phase[data-p="failed"] .ring { background: rgba(244, 63, 94, .16); color: var(--bad); }
@@ -108,11 +108,11 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: v
   background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .25s ease; }
 
 /* marks: a small sketch of the enclosure */
-.enclosure { position: relative; aspect-ratio: 1.6 / 1; border-radius: 14px; margin-bottom: 14px;
+.enclosure { position: relative; aspect-ratio: 2.6 / 1; border-radius: 14px; margin-bottom: 14px;
   background: linear-gradient(var(--map-grid) 1px, transparent 1px) 0 0 / 20px 20px,
               linear-gradient(90deg, var(--map-grid) 1px, transparent 1px) 0 0 / 20px 20px, rgba(148, 163, 184, .06);
   border: 1px dashed var(--line-strong); }
-.mark { position: absolute; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%;
+.mark { position: absolute; transform: translate(-50%, -50%); width: 38px; height: 38px; border-radius: 50%;
   padding: 0; font-size: 16px; font-weight: 800; transition: background .15s, border-color .15s, box-shadow .15s, color .15s; }
 .mark:active:not(:disabled) { transform: translate(-50%, -50%); }   /* marks stay in place when clicked */
 .mark[data-n="D"] { left: 15%; top: 22%; } .mark[data-n="A"] { left: 85%; top: 22%; }
@@ -128,7 +128,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .mark.selected { background: linear-gradient(135deg, var(--target), var(--accent2)); border-color: transparent; color: #fff;
   box-shadow: 0 6px 18px rgba(124, 92, 255, .45); }
 .mark.selected:hover { color: #fff; }
-#targetText { min-height: 40px; margin-bottom: 14px; color: var(--muted); font-size: 13.5px; }
+#targetText { min-height: 20px; margin-bottom: 10px; color: var(--muted); font-size: 13.5px; }
 #targetText b { color: var(--ink); }
 #targetText.bad { color: var(--bad); font-weight: 600; }
 .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
@@ -137,6 +137,15 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #go:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
 #go:disabled { box-shadow: none; }
 #clear { background: transparent; color: var(--muted); }
+
+/* cubes */
+.cubes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cube { display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; }
+.cube .sw { width: 18px; height: 18px; border-radius: 4px; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,.25) inset; }
+.cube small { display: block; color: var(--muted); font-weight: 600; font-size: 11.5px; }
+.cube.active { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 140, 255, .25); }
+#cubeText { color: var(--muted); font-size: 12.5px; margin-top: 10px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+#forget { padding: 5px 10px; font-size: 12px; background: transparent; color: var(--muted); }
 
 /* stop */
 .stopcard { padding: 0 !important; overflow: hidden; }
@@ -169,6 +178,7 @@ kbd { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2p
       <span class="chip" id="pNav"><i></i><span>Nav2</span></span>
       <span class="chip" id="pPose"><i></i><span>Pose</span></span>
       <span class="chip" id="pLidar"><i></i><span>Lidar</span></span>
+      <span class="chip" id="pCubes"><i></i><span>Cube detector</span></span>
       <span class="chip ctl" id="pCtl">Controller: <b>–</b></span>
     </div>
   </header>
@@ -183,6 +193,7 @@ kbd { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2p
           <span><i class="dot" style="background:var(--target)"></i>Goal</span>
           <span><i class="dot" style="background:var(--plan)"></i>Path</span>
           <span><i class="dot" style="background:var(--scan)"></i>Lidar</span>
+          <span><i class="dot" style="background:#e11d48;border-radius:2px"></i>Cube</span>
           <span><i class="dot" style="background:#f472b6"></i>Too close to the wall</span>
         </div>
       </div>
@@ -205,6 +216,15 @@ kbd { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2p
           <div class="stat"><b id="turn">0,0</b><small>rad/s</small><div class="bar"><i id="turnBar"></i></div></div>
         </div>
       </div>
+      <div>
+        <div class="card stopcard">
+          <button id="stop">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            STOP
+          </button>
+        </div>
+        <span class="kbd"><kbd>Space</kbd> stops at any time</span>
+      </div>
       <div class="card">
         <h2>Goal</h2>
         <div class="enclosure" id="marks" aria-label="Floor marks in the enclosure"></div>
@@ -214,14 +234,11 @@ kbd { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2p
           <button id="clear" disabled title="Discard the goal">Clear</button>
         </div>
       </div>
-      <div>
-        <div class="card stopcard">
-          <button id="stop">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
-            STOP
-          </button>
-        </div>
-        <span class="kbd"><kbd>Space</kbd> stops at any time</span>
+      <div class="card">
+        <h2>Find cube</h2>
+        <div class="cubes" id="cubes"></div>
+        <div id="cubeText"><span>Searches the enclosure and stops straight in front of the cube.</span>
+          <button id="forget" title="Forget where the cubes are (after moving them)">Forget</button></div>
       </div>
     </aside>
   </main>
@@ -232,12 +249,14 @@ const $ = id => document.getElementById(id);
 const canvas = $('map'), ctx = canvas.getContext('2d');
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const PHASES = { idle: 'Ready', sending: 'Sending goal …', driving: 'Driving', stopping: 'Stopping …',
-                 stopped: 'Stopped', reached: 'Goal reached', failed: 'Failed' };
+                 stopped: 'Stopped', reached: 'Goal reached', failed: 'Failed', aligning: 'Turning straight …' };
+const CUBE_COLORS = { red: '#e11d48', green: '#16a34a', blue: '#2563eb', yellow: '#eab308' };
 const ICONS = {
   idle: '<circle cx="12" cy="12" r="3"/>',
   sending: '<path d="M5 12h14M13 6l6 6-6 6"/>', driving: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   stopping: '<rect x="7" y="7" width="10" height="10" rx="2"/>', stopped: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
   reached: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', failed: '<path d="M7 7l10 10M17 7L7 17"/>',
+  aligning: '<path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/>',
 };
 const V_FULL = 0.2, W_FULL = 1.5;            // only for the small bars
 let cfg = null, map = null, mapImage = null, mapVersion = -1, st = null, online = false;
@@ -344,7 +363,7 @@ function drawTarget(t, color, dashed, now) {
 }
 // The Create3 seen from above: round body, bumper over the front half, two wheels,
 // light ring (colour = state, like the real one) and the lidar in the middle.
-const RING = { driving: '#4f8cff', sending: '#4f8cff', reached: '#34d399', failed: '#f43f5e',
+const RING = { driving: '#4f8cff', sending: '#4f8cff', aligning: '#4f8cff', reached: '#34d399', failed: '#f43f5e',
                stopped: '#fbbf24', stopping: '#fbbf24', idle: '#e6edf5' };
 function drawRobot(p, now) {
   const [sx, sy] = toScreen(p.x, p.y), [hx, hy] = toScreen(p.x + Math.cos(p.yaw), p.y + Math.sin(p.yaw));
@@ -370,7 +389,7 @@ function drawRobot(p, now) {
   ctx.strokeStyle = ring; ctx.globalAlpha = .35; ctx.lineWidth = R * .07;
   ctx.beginPath(); ctx.arc(0, 0, R * .6, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
   ctx.lineWidth = R * .09; ctx.beginPath();
-  if (['driving', 'sending'].includes(phase)) { const spin = now / 260; ctx.arc(0, 0, R * .6, spin - .9, spin + .9); }
+  if (['driving', 'sending', 'aligning'].includes(phase)) { const spin = now / 260; ctx.arc(0, 0, R * .6, spin - .9, spin + .9); }
   else ctx.arc(0, 0, R * .6, 0, 7);            // standing: the whole ring lights up
   ctx.stroke(); ctx.restore();
 
@@ -399,6 +418,25 @@ function drawWalls() {
   ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 12;
   ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke();
   ctx.restore();
+}
+// Cubes found by the detector: a small square in their colour (drawn larger than 3 cm so
+// it can be seen), a ring around the one being searched for.
+function drawCubes(now) {
+  const hunted = st.hunt && st.hunt.color;
+  for (const [color, c] of Object.entries(st.cubes || {})) {
+    const [sx, sy] = toScreen(c.x, c.y), half = Math.max(6, 0.03 * view.scale) / 2 + 2;
+    ctx.save(); ctx.fillStyle = CUBE_COLORS[color] || '#888'; ctx.globalAlpha = c.age > 30 ? 0.5 : 1;
+    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 8;
+    roundRect(sx - half, sy - half, 2 * half, 2 * half, 2); ctx.fill(); ctx.restore();
+    if (color === hunted) {
+      const p = (now / 1200) % 1;
+      ctx.strokeStyle = CUBE_COLORS[color]; ctx.lineWidth = 2; ctx.globalAlpha = 1 - p;
+      ctx.beginPath(); ctx.arc(sx, sy, half + 4 + p * 14, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.setLineDash([4, 4]); ctx.globalAlpha = 0.6;                 // where the robot will stop
+      ctx.beginPath(); ctx.arc(sx, sy, cfg.cube_stop_dist * view.scale, 0, 7); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+  }
 }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
 function draw(now) {
@@ -453,6 +491,7 @@ function draw(now) {
     for (const p of st.scan) { const [a, b] = toScreen(p[0], p[1]); ctx.beginPath(); ctx.arc(a, b, 1.8, 0, 7); ctx.fill(); }
     ctx.restore();
     if (st.goal && ['sending', 'driving', 'stopping'].includes(st.phase)) drawTarget(st.goal, css('--target'), false, now);
+    drawCubes(now);
   }
   if (target) drawTarget(target, target.problem ? css('--bad') : css('--target'), true, now);
 
@@ -493,11 +532,12 @@ function updatePanel() {
     setChip('pPose', h.pose, { ok: 'Pose good', warn: 'Pose uncertain', off: 'Pose missing' }[h.pose]);
     setChip('pLidar', h.lidar, h.lidar === 'ok' ? 'Lidar active' : 'Lidar off');
     $('pCtl').querySelector('b').textContent = h.controller;
+    setChip('pCubes', h.cubes, h.cubes === 'ok' ? 'Cube detector active' : 'Cube detector off');
     $('phase').textContent = PHASES[st.phase] || st.phase;
     $('phaseBox').dataset.p = st.phase;
     $('phaseBox').querySelector('.ring svg').innerHTML = ICONS[st.phase] || ICONS.idle;
     $('message').textContent = postError || st.message;
-    const active = ['sending', 'driving'].includes(st.phase);
+    const active = ['sending', 'driving'].includes(st.phase) && !st.hunt;
     if (active && st.remaining !== null && (startRemaining === null || st.remaining > startRemaining)) startRemaining = st.remaining;
     if (!active) startRemaining = null;
     $('remaining').textContent = st.remaining === null ? '–' : num(st.remaining) + ' m';
@@ -515,6 +555,27 @@ function updatePanel() {
   $('go').textContent = st && ['driving', 'sending'].includes(st.phase) && target ? 'Drive to new goal' : 'Drive';
   $('clear').disabled = !target;
   document.querySelectorAll('.mark').forEach(b => b.classList.toggle('selected', !!target && target.label === 'Mark ' + b.dataset.n));
+  document.querySelectorAll('.cube').forEach(b => {
+    const c = st && st.cubes ? st.cubes[b.dataset.c] : null, hunting = st && st.hunt && st.hunt.color === b.dataset.c;
+    b.disabled = !ready;
+    b.classList.toggle('active', !!hunting);
+    b.querySelector('small').textContent = hunting ? { search: 'searching …', look: 'searching …', start: 'searching …',
+      approach: 'driving there …', align: 'turning straight …' }[st.hunt.stage] || '…'
+      : c ? `found · ${c.age < 2 ? 'in view' : Math.round(c.age) + ' s ago'}` : 'not found yet';
+  });
+}
+function buildCubes() {
+  const box = $('cubes');
+  for (const color of (cfg.colors || [])) {
+    const b = document.createElement('button'); b.className = 'cube'; b.dataset.c = color;
+    b.innerHTML = `<i class="sw" style="background:${CUBE_COLORS[color] || '#888'}"></i><span>${color[0].toUpperCase() + color.slice(1)}<small></small></span>`;
+    b.title = `Find the ${color} cube and stop straight in front of it`;
+    b.onclick = async () => {
+      setTarget(null);
+      try { await post('/api/hunt', { color }); } catch (err) { postError = err.message; updatePanel(); }
+    };
+    box.appendChild(b);
+  }
 }
 function setTarget(t) { target = t; postError = ''; updatePanel(); }
 function buildMarks() {
@@ -557,6 +618,7 @@ $('go').onclick = async () => {
   catch (err) { postError = err.message; updatePanel(); }
 };
 $('clear').onclick = () => setTarget(null);
+$('forget').onclick = async () => { try { await post('/api/forget'); } catch (err) { postError = err.message; updatePanel(); } };
 async function stopRobot() {
   postError = '';
   try { await post('/api/stop'); } catch (err) { postError = 'STOP did not arrive! Press Ctrl+C in the gehege_start terminal.'; updatePanel(); }
@@ -596,7 +658,7 @@ async function poll() {
     try { cfg = await (await fetch('/api/config')).json(); break; }
     catch (err) { await new Promise(r => setTimeout(r, 1000)); }
   }
-  buildMarks(); fitView(); poll();
+  buildMarks(); buildCubes(); fitView(); poll();
 })();
 </script>
 </body>

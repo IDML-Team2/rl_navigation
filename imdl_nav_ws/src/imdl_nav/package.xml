@@ -21,6 +21,8 @@
   <!-- Third-party nodes started by our launch files -->
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>sllidar_ros2</exec_depend>          <!-- Jetson only -->
+  <exec_depend>realsense2_camera</exec_depend>     <!-- Jetson only, if a camera is mounted -->
+  <exec_depend>pointcloud_to_laserscan</exec_depend>  <!-- Jetson only, if a camera is mounted -->
   <exec_depend>slam_toolbox</exec_depend>          <!-- Jetson only -->
   <exec_depend>nav2_map_server</exec_depend>       <!-- from here on: laptop only -->
   <exec_depend>nav2_amcl</exec_depend>

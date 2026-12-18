@@ -39,9 +39,36 @@ lidar:
   ignore_closer_than_cm: 12 # readings closer than this to the lidar are ignored by Nav2
                             # (they usually hit the robot itself, e.g. the lidar mount)
 
+# RealSense depth camera. Delete this whole section if no camera is mounted (then
+# everything runs with the lidar only). Steps: docs/KAMERA.md
+# Values: RealSense D455f as measured by the team (SLAM_and_Navigation, master).
+camera:
+  frame: camera_link        # root frame of the RealSense driver (default 'camera_link')
+  x_cm: 13.0                # camera_link in front of (+) / behind (-) the robot center
+  y_cm: -4.75               # left (+) / right (-) of the robot center. camera_link = left IR lens,
+                            # 4.75 cm left of the housing center (D455); upside down (roll 180) -> right
+  z_cm: 12.0                # height of camera_link above base_link (= the floor)
+  yaw_deg: 0.0              # where the camera looks: 0 = forward
+  pitch_deg: 22.0           # tilt: positive = looking DOWN toward the floor
+  roll_deg: 180.0           # rotation about the viewing axis: 180 = mounted upside down
+  hfov_deg: 87.0            # horizontal depth field of view (D455: 87, D415: 65)
+  # Only points between these heights above the floor count as obstacles: below
+  # min = floor, above max = higher than the robot (table tops etc.)
+  min_height_cm: 2.0
+  max_height_cm: 40.0
+  cloud_topic: /camera/camera/depth/color/points   # check: ros2 topic list | grep points
+  # Cube detector of perception-and-navigation (cube_vision/pc_cube_detector.py): its
+  # cloud of the detected cubes becomes /cube_scan. robot.launch.py starts the detector
+  # if this file exists on the Jetson; empty = don't start it.
+  cube_detector: ~/perception-and-navigation/cube_vision/pc_cube_detector.py
+  cube_cloud_topic: /cube_positions/local_cloud
+  # x_cm, y_cm, hfov_deg are ALSO in imdl_rl_nav/core.py (CAM_X, CAM_Y, CAM_FOV) for the
+  # training: change both, then retrain. rl_controller warns if they differ.
+
 robot:
   radius_cm: 17.1           # Create3 body: 34.2 cm diameter
-  footprint_cm: []          # OPTIONAL: outline of the robot, if parts stick out of the
+  footprint_cm: []          # the D455 at x = 13 cm stays inside the round body
+                            # OPTIONAL: outline of the robot, if parts stick out of the
                             # circle (e.g. a larger top plate). Corner points (x, y) in cm,
                             # going around the robot. If set, radius_cm is not used. Example:
                             #   footprint_cm: [[22, 15], [22, -15], [-17, -15], [-17, 15]]
